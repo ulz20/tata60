@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="A minimal monochrome interactive solar system.">
+  <meta name="description" content="A minimal monochrome granular interactive solar system with circular orbits and smooth pan/zoom camera.">
   <title>Monochrome Solar System</title>
   <style>
     :root {
@@ -53,7 +53,7 @@
   </style>
 </head>
 <body>
-  <canvas id="solar-system" aria-label="Interactive monochrome solar system with 10 orbiting planets"></canvas>
+  <canvas id="solar-system" aria-label="Interactive monochrome circular solar system with 10 orbiting spheres"></canvas>
 
   <script>
     (function () {
@@ -62,56 +62,18 @@
       const canvas = document.getElementById('solar-system');
       const ctx = canvas.getContext('2d', { alpha: false });
 
-      // Prevent iOS Safari pinch-zoom and bounce scrolling gestures.
-      const preventGesture = (e) => e.preventDefault();
-      document.addEventListener('gesturestart', preventGesture, { passive: false });
-      document.addEventListener('gesturechange', preventGesture, { passive: false });
-      document.addEventListener('gestureend', preventGesture, { passive: false });
-      document.addEventListener('touchmove', (e) => {
+      // Prevent iOS Safari pinch-zoom, rubber-band bounce, and pull-to-refresh gestures.
+      const preventDefault = (e) => {
         if (e.cancelable) e.preventDefault();
-      }, { passive: false });
+      };
+      document.addEventListener('gesturestart', preventDefault, { passive: false });
+      document.addEventListener('gesturechange', preventDefault, { passive: false });
+      document.addEventListener('gestureend', preventDefault, { passive: false });
+      document.addEventListener('touchmove', preventDefault, { passive: false });
 
-      // 10 distinct planets: organically spaced orbits, varied sizes,
-      // balanced starting angles across all quadrants, calm Kepler-like speeds.
-      const PLANET_SPECS = [
-        { orbit: 0.205, radius: 0.017, period: 32,  angle: 0.42 },
-        { orbit: 0.280, radius: 0.025, period: 43,  angle: 2.68 },
-        { orbit: 0.362, radius: 0.031, period: 55,  angle: 4.55 },
-        { orbit: 0.448, radius: 0.021, period: 69,  angle: 1.48 },
-        { orbit: 0.542, radius: 0.052, period: 84,  angle: 3.62 },
-        { orbit: 0.635, radius: 0.039, period: 100, angle: 5.58 },
-        { orbit: 0.728, radius: 0.028, period: 117, angle: 0.98 },
-        { orbit: 0.818, radius: 0.044, period: 134, angle: 2.18 },
-        { orbit: 0.908, radius: 0.024, period: 150, angle: 4.92 },
-        { orbit: 1.000, radius: 0.035, period: 165, angle: 3.16 }
-      ];
-
-      const planets = PLANET_SPECS.map((spec, index) => ({
-        index,
-        orbit: spec.orbit,
-        radiusFrac: spec.radius,
-        speed: (Math.PI * 2) / spec.period, // rad/sec (counter-clockwise visual feel)
-        angle: spec.angle,
-        highlight: 0, // orbit illumination 0..1 on tap/click
-        x: 0,
-        y: 0,
-        r: 0
-      }));
-
-      // Layout & rendering state
-      let width = 0;
-      let height = 0;
-      let dpr = 1;
-      let cx = 0;
-      let cy = 0;
-      let outerRx = 0;
-      let ellipticity = 1;
-
-      // Offscreen cached background layer (gradient + cosmic dust + fine grain)
-      const bgCanvas = document.createElement('canvas');
-      const bgCtx = bgCanvas.getContext('2d', { alpha: false });
-
-      // Deterministic PRNG for consistent cosmic dust distribution across resizes
+      // ------------------------------------------------------------------
+      // Deterministic PRNG & Helpers
+      // ------------------------------------------------------------------
       function mulberry32(seed) {
         let a = seed >>> 0;
         return function () {
@@ -123,28 +85,81 @@
         };
       }
 
-      // Create subtle monochrome grain pattern tile (~3.5% opacity) to avoid OLED banding
-      function createGrainPattern(targetCtx) {
-        const size = 128;
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      // ------------------------------------------------------------------
+      // 10 Minimal Planets (perfect circular orbits, varied sizes & angles)
+      // ------------------------------------------------------------------
+      const PLANET_SPECS = [
+        { orbit: 0.240, radius: 0.020, period: 30,  angle: 0.52 },
+        { orbit: 0.312, radius: 0.029, period: 42,  angle: 2.74 },
+        { orbit: 0.392, radius: 0.036, period: 55,  angle: 4.68 },
+        { orbit: 0.474, radius: 0.024, period: 69,  angle: 1.56 },
+        { orbit: 0.566, radius: 0.062, period: 85,  angle: 3.68 },
+        { orbit: 0.654, radius: 0.044, period: 102, angle: 5.54 },
+        { orbit: 0.742, radius: 0.032, period: 119, angle: 0.94 },
+        { orbit: 0.828, radius: 0.052, period: 136, angle: 2.24 },
+        { orbit: 0.914, radius: 0.027, period: 153, angle: 4.98 },
+        { orbit: 1.000, radius: 0.041, period: 170, angle: 3.12 }
+      ];
+
+      const planets = PLANET_SPECS.map((spec, index) => ({
+        index,
+        orbit: spec.orbit,
+        radiusFrac: spec.radius,
+        speed: (Math.PI * 2) / spec.period,
+        angle: spec.angle,
+        highlight: 0,
+        wx: 0,
+        wy: 0,
+        r: 0
+      }));
+
+      // ------------------------------------------------------------------
+      // Cohesive Monochrome Film-Grain / Stipple Texture (256x256 tile)
+      // ------------------------------------------------------------------
+      function createFilmGrainTile() {
+        const size = 256;
         const tile = document.createElement('canvas');
         tile.width = size;
         tile.height = size;
-        const tCtx = tile.getContext('2d');
-        const img = tCtx.createImageData(size, size);
+        const tctx = tile.getContext('2d');
+        const img = tctx.createImageData(size, size);
         const data = img.data;
-        const rand = mulberry32(20261227);
+        const rand = mulberry32(20261228);
+
         for (let i = 0; i < data.length; i += 4) {
-          const v = Math.floor(rand() * 255);
+          // Soft triangular-like noise centered smoothly around mid-gray for authentic darkroom grain
+          const n = (rand() + rand()) * 0.5;
+          const v = Math.round(n * 255);
           data[i] = v;
           data[i + 1] = v;
           data[i + 2] = v;
-          data[i + 3] = 9; // ~3.5% opacity
+          data[i + 3] = 255;
         }
-        tCtx.putImageData(img, 0, 0);
-        return targetCtx.createPattern(tile, 'repeat');
+        tctx.putImageData(img, 0, 0);
+        return tile;
       }
 
-      const grainPattern = createGrainPattern(bgCtx);
+      const grainTile = createFilmGrainTile();
+      const grainPattern = ctx.createPattern(grainTile, 'repeat');
+
+      // ------------------------------------------------------------------
+      // Layout, Background Cache & DPR Setup
+      // ------------------------------------------------------------------
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let cx = 0;
+      let cy = 0;
+      let outerR = 0;
+
+      const bgCanvas = document.createElement('canvas');
+      const bgCtx = bgCanvas.getContext('2d', { alpha: false });
+      let bgPadX = 0;
+      let bgPadY = 0;
 
       function getSafeInsets() {
         const styles = getComputedStyle(document.documentElement);
@@ -158,48 +173,47 @@
       }
 
       function rebuildBackground() {
-        bgCanvas.width = Math.max(1, Math.round(width * dpr));
-        bgCanvas.height = Math.max(1, Math.round(height * dpr));
+        bgPadX = Math.ceil(width * 0.30);
+        bgPadY = Math.ceil(height * 0.30);
+        const bw = width + bgPadX * 2;
+        const bh = height + bgPadY * 2;
+
+        bgCanvas.width = Math.max(1, Math.round(bw * dpr));
+        bgCanvas.height = Math.max(1, Math.round(bh * dpr));
         bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        // Pure black base
-        bgCtx.fillStyle = '#000000';
-        bgCtx.fillRect(0, 0, width, height);
+        const bcx = cx + bgPadX;
+        const bcy = cy + bgPadY;
 
-        // Deep matte charcoal -> pure black radial gradient centered on the sun
-        const maxDist = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy));
-        const bgGrad = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, maxDist);
-        bgGrad.addColorStop(0.0, '#222222');
-        bgGrad.addColorStop(0.24, '#161616');
-        bgGrad.addColorStop(0.52, '#070707');
-        bgGrad.addColorStop(0.84, '#020202');
+        bgCtx.fillStyle = '#000000';
+        bgCtx.fillRect(0, 0, bw, bh);
+
+        // Deep matte black transitioning smoothly toward dark charcoal near the center
+        const maxDist = Math.hypot(Math.max(bcx, bw - bcx), Math.max(bcy, bh - bcy));
+        const bgGrad = bgCtx.createRadialGradient(bcx, bcy, 0, bcx, bcy, maxDist);
+        bgGrad.addColorStop(0.0, '#262626');
+        bgGrad.addColorStop(0.24, '#171717');
+        bgGrad.addColorStop(0.50, '#080808');
+        bgGrad.addColorStop(0.78, '#020202');
         bgGrad.addColorStop(1.0, '#000000');
         bgCtx.fillStyle = bgGrad;
-        bgCtx.fillRect(0, 0, width, height);
+        bgCtx.fillRect(0, 0, bw, bh);
 
-        // Sparse, subtle monochrome cosmic dust dots
+        // Sparse, ultra-subtle monochrome cosmic dust specks
         const rand = mulberry32(918273);
-        const area = width * height;
-        const dustCount = Math.min(140, Math.max(55, Math.round(area / 6200)));
+        const dustCount = Math.min(180, Math.max(70, Math.round((bw * bh) / 6800)));
         for (let i = 0; i < dustCount; i++) {
-          const x = rand() * width;
-          const y = rand() * height;
-          const r = 0.5 + rand() * 0.7;
-          const distRatio = Math.min(1, Math.hypot(x - cx, y - cy) / (maxDist || 1));
-          // Slightly softer near edges and bright core
+          const x = rand() * bw;
+          const y = rand() * bh;
+          const r = 0.45 + rand() * 0.7;
+          const distRatio = Math.min(1, Math.hypot(x - bcx, y - bcy) / (maxDist || 1));
           const edgeFade = Math.sin(Math.min(1, distRatio * 1.15) * Math.PI * 0.85);
-          const alpha = (0.06 + rand() * 0.16) * (0.45 + 0.55 * edgeFade);
-          const shade = Math.round(170 + rand() * 65);
+          const alpha = (0.05 + rand() * 0.16) * (0.4 + 0.6 * edgeFade);
+          const shade = Math.round(170 + rand() * 75);
           bgCtx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${alpha.toFixed(3)})`;
           bgCtx.beginPath();
           bgCtx.arc(x, y, r, 0, Math.PI * 2);
           bgCtx.fill();
-        }
-
-        // Tactile matte monochrome grain overlay
-        if (grainPattern) {
-          bgCtx.fillStyle = grainPattern;
-          bgCtx.fillRect(0, 0, width, height);
         }
       }
 
@@ -216,103 +230,309 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const insets = getSafeInsets();
-        const padX = Math.max(16, Math.min(32, width * 0.045));
-        const padY = Math.max(18, Math.min(36, height * 0.045));
+        const padX = Math.max(10, Math.min(28, width * 0.03));
+        const padY = Math.max(12, Math.min(32, height * 0.03));
 
         const safeLeft = insets.left + padX;
         const safeRight = width - insets.right - padX;
         const safeTop = insets.top + padY;
         const safeBottom = height - insets.bottom - padY;
 
-        const safeW = Math.max(120, safeRight - safeLeft);
-        const safeH = Math.max(120, safeBottom - safeTop);
+        const safeW = Math.max(140, safeRight - safeLeft);
+        const safeH = Math.max(140, safeBottom - safeTop);
 
         cx = (safeLeft + safeRight) * 0.5;
         cy = (safeTop + safeBottom) * 0.5;
 
-        // Subtle vertical ellipticity on tall portrait iPhone screens
-        const aspect = safeH / safeW;
-        ellipticity = aspect > 1.05 ? Math.min(1.12, 1 + (aspect - 1) * 0.14) : 1.0;
+        // Perfect circular solar system nicely proportioned inside the viewport
+        outerR = Math.min(safeW, safeH) * 0.47;
 
-        // Account for outermost planet radius + gentle shadow clearance
-        const maxPlanetClearance = 0.068; // > 0.035 outer radius + cast shadow room
-        const availHalfW = (safeW * 0.5) / (1 + maxPlanetClearance);
-        const availHalfH = (safeH * 0.5) / (ellipticity + maxPlanetClearance);
-        outerRx = Math.max(40, Math.min(availHalfW, availHalfH));
-
+        clampCameraTargets();
         rebuildBackground();
       }
 
-      // Rendering helpers
-      function drawSun() {
-        const sunR = outerRx * 0.095;
+      // ------------------------------------------------------------------
+      // Interactive Camera (Pan w/ Inertia, Pinch/Wheel Zoom, Double-Tap Reset)
+      // ------------------------------------------------------------------
+      const MIN_ZOOM = 0.5;
+      const MAX_ZOOM = 5.0;
 
-        // Outer soft atmospheric haze fading smoothly across inner orbits
-        const outerHazeR = outerRx * 0.62;
-        const outerHaze = ctx.createRadialGradient(cx, cy, sunR * 0.4, cx, cy, outerHazeR);
-        outerHaze.addColorStop(0.0, 'rgba(190, 190, 190, 0.14)');
-        outerHaze.addColorStop(0.38, 'rgba(150, 150, 150, 0.075)');
-        outerHaze.addColorStop(0.7, 'rgba(120, 120, 120, 0.04)');
-        outerHaze.addColorStop(1.0, 'rgba(120, 120, 120, 0)');
-        ctx.fillStyle = outerHaze;
-        ctx.beginPath();
-        ctx.arc(cx, cy, outerHazeR, 0, Math.PI * 2);
-        ctx.fill();
+      let camX = 0;
+      let camY = 0;
+      let camZoom = 1;
+      let targetX = 0;
+      let targetY = 0;
+      let targetZoom = 1;
+      let velX = 0;
+      let velY = 0;
 
-        // Mid corona glow
-        const coronaR = sunR * 2.45;
-        const corona = ctx.createRadialGradient(cx, cy, sunR * 0.45, cx, cy, coronaR);
-        corona.addColorStop(0.0, 'rgba(210, 210, 210, 0.35)');
-        corona.addColorStop(0.42, 'rgba(180, 180, 180, 0.14)');
-        corona.addColorStop(0.75, 'rgba(130, 130, 130, 0.035)');
-        corona.addColorStop(1.0, 'rgba(100, 100, 100, 0)');
-        ctx.fillStyle = corona;
-        ctx.beginPath();
-        ctx.arc(cx, cy, coronaR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Subdued, muted luminous core (soft white/light-gray, never harsh #ffffff)
-        const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, sunR);
-        core.addColorStop(0.0, '#d8d8d8');
-        core.addColorStop(0.55, '#bcbcbc');
-        core.addColorStop(0.88, '#7e7e7e');
-        core.addColorStop(1.0, 'rgba(90, 90, 90, 0)');
-        ctx.fillStyle = core;
-        ctx.beginPath();
-        ctx.arc(cx, cy, sunR, 0, Math.PI * 2);
-        ctx.fill();
+      function clampCameraTargets() {
+        targetZoom = clamp(targetZoom, MIN_ZOOM, MAX_ZOOM);
+        const maxPan = Math.max(Math.max(width, height) * 0.42, outerR * targetZoom * 1.15);
+        targetX = clamp(targetX, -maxPan, maxPan);
+        targetY = clamp(targetY, -maxPan, maxPan);
       }
 
-      function drawOrbits() {
+      function resetCamera() {
+        targetX = 0;
+        targetY = 0;
+        targetZoom = 1;
+        velX = 0;
+        velY = 0;
+      }
+
+      function screenToWorld(sx, sy) {
+        return {
+          x: (sx - (cx + targetX)) / targetZoom,
+          y: (sy - (cy + targetY)) / targetZoom
+        };
+      }
+
+      function illuminateNearestPlanet(sx, sy) {
+        const wx = (sx - (cx + camX)) / camZoom;
+        const wy = (sy - (cy + camY)) / camZoom;
+        let closest = null;
+        let closestDist = Infinity;
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
-          const rx = outerRx * p.orbit;
-          const ry = rx * ellipticity;
+          const d = Math.hypot(wx - p.wx, wy - p.wy);
+          const hitR = Math.max(p.r * 2.0, 24 / camZoom);
+          if (d < hitR && d < closestDist) {
+            closestDist = d;
+            closest = p;
+          }
+        }
+        if (closest) closest.highlight = 1;
+      }
+
+      // Multi-pointer tracking
+      const pointers = new Map();
+      let downX = 0;
+      let downY = 0;
+      let maxMove = 0;
+      let wasPinching = false;
+      let prevPinchDist = 0;
+      let prevPinchMidX = 0;
+      let prevPinchMidY = 0;
+      let lastMoveTime = 0;
+      let lastTapTime = 0;
+
+      function getPinchState() {
+        const pts = Array.from(pointers.values());
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        return {
+          dist: Math.hypot(dx, dy) || 1,
+          midX: (pts[0].x + pts[1].x) * 0.5,
+          midY: (pts[0].y + pts[1].y) * 0.5
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+
+        velX = 0;
+        velY = 0;
+
+        if (pointers.size === 1) {
+          downX = e.clientX;
+          downY = e.clientY;
+          maxMove = 0;
+          wasPinching = false;
+          lastMoveTime = performance.now();
+        } else if (pointers.size === 2) {
+          wasPinching = true;
+          const ps = getPinchState();
+          prevPinchDist = ps.dist;
+          prevPinchMidX = ps.midX;
+          prevPinchMidY = ps.midY;
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const prev = pointers.get(e.pointerId);
+        if (!prev) return;
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        prev.x = e.clientX;
+        prev.y = e.clientY;
+
+        const now = performance.now();
+        const dt = Math.max(0.004, Math.min(0.08, (now - lastMoveTime) / 1000));
+        lastMoveTime = now;
+
+        if (pointers.size === 1 && !wasPinching) {
+          maxMove = Math.max(maxMove, Math.hypot(e.clientX - downX, e.clientY - downY));
+          targetX += dx;
+          targetY += dy;
+          clampCameraTargets();
+
+          // Smoothed pointer velocity for inertia coasting on release
+          const instVx = clamp(dx / dt, -2600, 2600);
+          const instVy = clamp(dy / dt, -2600, 2600);
+          velX = velX * 0.45 + instVx * 0.55;
+          velY = velY * 0.45 + instVy * 0.55;
+        } else if (pointers.size >= 2) {
+          wasPinching = true;
+          velX = 0;
+          velY = 0;
+          const ps = getPinchState();
+          const scaleFactor = ps.dist / (prevPinchDist || 1);
+
+          const anchor = screenToWorld(prevPinchMidX, prevPinchMidY);
+          const nextZoom = clamp(targetZoom * scaleFactor, MIN_ZOOM, MAX_ZOOM);
+          targetZoom = nextZoom;
+          targetX = ps.midX - cx - anchor.x * nextZoom;
+          targetY = ps.midY - cy - anchor.y * nextZoom;
+          clampCameraTargets();
+
+          prevPinchDist = ps.dist;
+          prevPinchMidX = ps.midX;
+          prevPinchMidY = ps.midY;
+        }
+      });
+
+      function onPointerEnd(e) {
+        if (!pointers.has(e.pointerId)) return;
+        if (canvas.releasePointerCapture) {
+          try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+        pointers.delete(e.pointerId);
+
+        if (pointers.size === 0) {
+          // Discard stale inertia if pointer paused before lifting
+          if (performance.now() - lastMoveTime > 90) {
+            velX = 0;
+            velY = 0;
+          }
+
+          if (!wasPinching && maxMove < 10) {
+            velX = 0;
+            velY = 0;
+            const now = performance.now();
+            if (now - lastTapTime < 290) {
+              resetCamera();
+              lastTapTime = 0;
+            } else {
+              lastTapTime = now;
+              illuminateNearestPlanet(e.clientX, e.clientY);
+            }
+          }
+          wasPinching = false;
+        } else if (pointers.size === 1) {
+          prevPinchDist = 0;
+          velX = 0;
+          velY = 0;
+        }
+      }
+
+      canvas.addEventListener('pointerup', onPointerEnd);
+      canvas.addEventListener('pointercancel', onPointerEnd);
+
+      canvas.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        resetCamera();
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        velX = 0;
+        velY = 0;
+        const anchor = screenToWorld(e.clientX, e.clientY);
+        const factor = Math.exp(-e.deltaY * 0.0014);
+        const nextZoom = clamp(targetZoom * factor, MIN_ZOOM, MAX_ZOOM);
+        targetZoom = nextZoom;
+        targetX = e.clientX - cx - anchor.x * nextZoom;
+        targetY = e.clientY - cy - anchor.y * nextZoom;
+        clampCameraTargets();
+      }, { passive: false });
+
+      // Keyboard controls: Space pause/resume, R or 0 reset camera
+      let isPaused = false;
+      let timeScale = 1;
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          isPaused = !isPaused;
+        } else if (e.key === '0' || e.key === 'r' || e.key === 'R') {
+          resetCamera();
+        }
+      });
+
+      // ------------------------------------------------------------------
+      // Rendering (Strictly Monochrome, Minimal Granular Spheres)
+      // ------------------------------------------------------------------
+      function drawOrbits() {
+        const zoomStrokeScale = 1 / Math.pow(camZoom, 0.7);
+        for (let i = 0; i < planets.length; i++) {
+          const p = planets[i];
+          const r = outerR * p.orbit;
           const t = i / (planets.length - 1);
 
-          // Base ultra-thin semi-transparent rings, slightly softer toward the edge
-          const baseAlpha = 0.16 - t * 0.08;
+          const baseAlpha = 0.16 - t * 0.075;
           const alpha = baseAlpha + p.highlight * 0.24;
-          const lineW = (0.82 - t * 0.17) + p.highlight * 0.35;
+          const lineW = ((0.80 - t * 0.16) + p.highlight * 0.40) * zoomStrokeScale;
 
           ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
           ctx.lineWidth = lineW;
           ctx.beginPath();
-          ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
 
+      function drawSun() {
+        const sunR = outerR * 0.125;
+
+        // Wide atmospheric haze fading naturally into the matte black background
+        const outerHazeR = outerR * 0.68;
+        const outerHaze = ctx.createRadialGradient(0, 0, sunR * 0.35, 0, 0, outerHazeR);
+        outerHaze.addColorStop(0.0, 'rgba(195, 195, 195, 0.18)');
+        outerHaze.addColorStop(0.32, 'rgba(155, 155, 155, 0.095)');
+        outerHaze.addColorStop(0.66, 'rgba(115, 115, 115, 0.036)');
+        outerHaze.addColorStop(1.0, 'rgba(90, 90, 90, 0)');
+        ctx.fillStyle = outerHaze;
+        ctx.beginPath();
+        ctx.arc(0, 0, outerHazeR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft layered corona
+        const coronaR = sunR * 2.55;
+        const corona = ctx.createRadialGradient(0, 0, sunR * 0.38, 0, 0, coronaR);
+        corona.addColorStop(0.0, 'rgba(235, 235, 235, 0.48)');
+        corona.addColorStop(0.38, 'rgba(200, 200, 200, 0.19)');
+        corona.addColorStop(0.72, 'rgba(145, 145, 145, 0.05)');
+        corona.addColorStop(1.0, 'rgba(110, 110, 110, 0)');
+        ctx.fillStyle = corona;
+        ctx.beginPath();
+        ctx.arc(0, 0, coronaR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Atmospheric soft white/light-gray luminous core (never harsh or flat)
+        const core = ctx.createRadialGradient(0, 0, 0, 0, 0, sunR);
+        core.addColorStop(0.0, '#f4f4f4');
+        core.addColorStop(0.56, '#dcdcdc');
+        core.addColorStop(0.86, '#b2b2b2');
+        core.addColorStop(1.0, 'rgba(160, 160, 160, 0)');
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(0, 0, sunR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       function drawPlanetShadow(p, awayAngle) {
         ctx.save();
-        ctx.translate(p.x, p.y);
+        ctx.translate(p.wx, p.wy);
         ctx.rotate(awayAngle);
         ctx.scale(2.2, 0.86);
 
-        const offset = p.r * 0.52;
+        const offset = p.r * 0.50;
         const gradR = p.r * 1.12;
         const grad = ctx.createRadialGradient(offset, 0, p.r * 0.08, offset, 0, gradR);
-        grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.42)');
+        grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.44)');
         grad.addColorStop(0.5, 'rgba(0, 0, 0, 0.18)');
         grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
 
@@ -328,211 +548,154 @@
         const uy = -Math.sin(awayAngle);
         const r = p.r;
 
-        // Inner planets catch slightly brighter light from the sun than outer planets
-        const distNorm = Math.min(1, Math.max(0, (p.orbit - 0.2) / 0.8));
-        const hi = Math.round(210 - distNorm * 44); // 210 (#d2d2d2) -> 166 (#a6a6a6)
-        const mid = Math.round(112 - distNorm * 28);
+        // Subtle brightness falloff from inner to outer orbits
+        const distNorm = clamp((p.orbit - 0.24) / 0.76, 0, 1);
+        const hi = Math.round(220 - distNorm * 38); // 220 (#dcdcdc) -> 182 (#b6b6b6)
+        const mid = Math.round(118 - distNorm * 28);
         const dark = 30; // #1e1e1e
-        const deep = 8;  // #080808
+        const deep = 7;  // #070707
 
         ctx.save();
         ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.arc(p.wx, p.wy, r, 0, Math.PI * 2);
         ctx.clip();
 
-        // Main smooth directional sphere shading facing toward/away from the sun
-        const fx = p.x + ux * r * 0.46;
-        const fy = p.y + uy * r * 0.46;
-        const gx = p.x - ux * r * 0.12;
-        const gy = p.y - uy * r * 0.12;
-        const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.18);
+        // Smooth dynamic sphere gradient oriented toward/away from the sun
+        const fx = p.wx + ux * r * 0.48;
+        const fy = p.wy + uy * r * 0.48;
+        const gx = p.wx - ux * r * 0.12;
+        const gy = p.wy - uy * r * 0.12;
+        const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.20);
         grad.addColorStop(0.0, `rgb(${hi}, ${hi}, ${hi})`);
         grad.addColorStop(0.42, `rgb(${mid}, ${mid}, ${mid})`);
         grad.addColorStop(0.76, `rgb(${dark}, ${dark}, ${dark})`);
         grad.addColorStop(1.0, `rgb(${deep}, ${deep}, ${deep})`);
 
         ctx.fillStyle = grad;
-        ctx.fillRect(p.x - r - 1, p.y - r - 1, r * 2 + 2, r * 2 + 2);
+        ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
 
-        // Subtle crescent rim highlight on the sun-facing edge for crisp spherical depth
-        const rimCx = p.x + ux * r * 0.88;
-        const rimCy = p.y + uy * r * 0.88;
-        const rimGrad = ctx.createRadialGradient(rimCx, rimCy, 0, rimCx, rimCy, r * 0.85);
-        rimGrad.addColorStop(0.0, 'rgba(235, 235, 235, 0.16)');
-        rimGrad.addColorStop(0.5, 'rgba(220, 220, 220, 0.06)');
+        // Delicate sun-facing crescent rim glow
+        const rimX = p.wx + ux * r * 0.90;
+        const rimY = p.wy + uy * r * 0.90;
+        const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.72);
+        rimGrad.addColorStop(0.0, 'rgba(240, 240, 240, 0.18)');
+        rimGrad.addColorStop(0.55, 'rgba(225, 225, 225, 0.06)');
         rimGrad.addColorStop(1.0, 'rgba(220, 220, 220, 0)');
         ctx.fillStyle = rimGrad;
-        ctx.fillRect(p.x - r - 1, p.y - r - 1, r * 2 + 2, r * 2 + 2);
+        ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
 
         ctx.restore();
       }
 
-      // Animation & interaction state
-      let isPaused = false;
-      let timeScale = 1;
-      let scrubVelocity = 0; // extra rad/sec multiplier from dragging
+      function drawFilmGrainOverlay() {
+        if (!grainPattern) return;
+
+        // 1. Subtle soft-light pass gives rich darkroom texture across sun, glow, and planets
+        ctx.save();
+        ctx.globalCompositeOperation = 'soft-light';
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = grainPattern;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+
+        // 2. Gentle normal stipple pass binds the dark charcoal background with the same tactile grain
+        ctx.save();
+        ctx.globalAlpha = 0.055;
+        ctx.fillStyle = grainPattern;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
+
+      // ------------------------------------------------------------------
+      // Main Animation Loop
+      // ------------------------------------------------------------------
       let lastTime = performance.now();
-
-      // Pointer drag/tap tracking
-      let pointerActive = false;
-      let pointerId = null;
-      let pointerDownX = 0;
-      let pointerDownY = 0;
-      let lastPointerX = 0;
-      let lastPointerAngle = 0;
-      let dragDistance = 0;
-      let lastTapTime = 0;
-
-      function getPointerAngle(x, y) {
-        return Math.atan2(y - cy, x - cx);
-      }
-
-      function shortestAngleDelta(a, b) {
-        let d = b - a;
-        while (d > Math.PI) d -= Math.PI * 2;
-        while (d < -Math.PI) d += Math.PI * 2;
-        return d;
-      }
-
-      function illuminateNearestPlanet(x, y) {
-        let closest = null;
-        let closestDist = Infinity;
-        for (let i = 0; i < planets.length; i++) {
-          const p = planets[i];
-          const d = Math.hypot(x - p.x, y - p.y);
-          const hitRadius = Math.max(p.r * 2.2, 26);
-          if (d < hitRadius && d < closestDist) {
-            closestDist = d;
-            closest = p;
-          }
-        }
-        if (closest) {
-          closest.highlight = 1;
-        }
-      }
-
-      canvas.addEventListener('pointerdown', (e) => {
-        if (pointerActive) return;
-        pointerActive = true;
-        pointerId = e.pointerId;
-        pointerDownX = e.clientX;
-        pointerDownY = e.clientY;
-        lastPointerX = e.clientX;
-        lastPointerAngle = getPointerAngle(e.clientX, e.clientY);
-        dragDistance = 0;
-        if (canvas.setPointerCapture) {
-          try { canvas.setPointerCapture(pointerId); } catch (_) {}
-        }
-      });
-
-      canvas.addEventListener('pointermove', (e) => {
-        if (!pointerActive || e.pointerId !== pointerId) return;
-        const dx = e.clientX - lastPointerX;
-        const distFromCenter = Math.hypot(e.clientX - cx, e.clientY - cy);
-        const currentAngle = getPointerAngle(e.clientX, e.clientY);
-
-        dragDistance += Math.hypot(dx, e.clientY - pointerDownY) * 0.1 + Math.abs(dx);
-
-        if (distFromCenter > outerRx * 0.18) {
-          // Circular orbital scrubbing
-          const dAngle = shortestAngleDelta(lastPointerAngle, currentAngle);
-          scrubVelocity = Math.max(-18, Math.min(18, scrubVelocity * 0.35 + dAngle * 68));
-        } else {
-          // Gentle horizontal scrub near center
-          scrubVelocity = Math.max(-18, Math.min(18, scrubVelocity * 0.35 + dx * 0.14));
-        }
-
-        lastPointerX = e.clientX;
-        lastPointerAngle = currentAngle;
-      });
-
-      function endPointer(e) {
-        if (!pointerActive || e.pointerId !== pointerId) return;
-        if (canvas.releasePointerCapture) {
-          try { canvas.releasePointerCapture(pointerId); } catch (_) {}
-        }
-        const totalMove = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-        if (totalMove < 10) {
-          const now = performance.now();
-          if (now - lastTapTime < 280) {
-            isPaused = !isPaused;
-            lastTapTime = 0;
-          } else {
-            lastTapTime = now;
-            illuminateNearestPlanet(e.clientX, e.clientY);
-          }
-        }
-        pointerActive = false;
-        pointerId = null;
-      }
-
-      canvas.addEventListener('pointerup', endPointer);
-      canvas.addEventListener('pointercancel', endPointer);
-
-      window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') {
-          e.preventDefault();
-          isPaused = !isPaused;
-        }
-      });
 
       function render(now) {
         const rawDt = (now - lastTime) / 1000;
         lastTime = now;
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
-        // Smooth pause/resume transition
+        // Apply smooth inertia coasting after releasing a drag gesture
+        if (pointers.size === 0 && (Math.abs(velX) > 1 || Math.abs(velY) > 1)) {
+          targetX += velX * dt;
+          targetY += velY * dt;
+          clampCameraTargets();
+          const friction = Math.exp(-dt * 5.5);
+          velX *= friction;
+          velY *= friction;
+          if (Math.abs(velX) < 1) velX = 0;
+          if (Math.abs(velY) < 1) velY = 0;
+        }
+
+        // Smooth camera damping
+        const camLerp = 1 - Math.exp(-dt * 12);
+        camX += (targetX - camX) * camLerp;
+        camY += (targetY - camY) * camLerp;
+        camZoom += (targetZoom - camZoom) * camLerp;
+
+        // Smooth pause/resume
         const targetScale = isPaused ? 0 : 1;
         timeScale += (targetScale - timeScale) * Math.min(1, dt * 6);
 
-        // Smoothly damp drag scrub velocity back to normal calm motion
-        const dampFactor = Math.exp(-dt * (pointerActive ? 5.5 : 2.6));
-        scrubVelocity *= dampFactor;
-        if (Math.abs(scrubVelocity) < 0.001) scrubVelocity = 0;
-
-        // Update positions & orbit highlights
-        const effectiveRate = timeScale + scrubVelocity;
+        // Update circular orbital positions
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
-          p.angle += p.speed * effectiveRate * dt;
-          const rx = outerRx * p.orbit;
-          const ry = rx * ellipticity;
-          p.x = cx + Math.cos(p.angle) * rx;
-          p.y = cy + Math.sin(p.angle) * ry;
-          p.r = outerRx * p.radiusFrac;
+          p.angle += p.speed * timeScale * dt;
+          const orbitR = outerR * p.orbit;
+          p.wx = Math.cos(p.angle) * orbitR;
+          p.wy = Math.sin(p.angle) * orbitR;
+          p.r = outerR * p.radiusFrac;
 
           if (p.highlight > 0) {
             p.highlight = Math.max(0, p.highlight - dt * 0.55);
           }
         }
 
-        // 1. Cached matte monochrome background + dust + grain
-        ctx.drawImage(bgCanvas, 0, 0, width, height);
+        // 1. Matte black/charcoal radial gradient background with subtle 0.35x parallax
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+        const parX = clamp(camX * 0.35, -bgPadX, bgPadX);
+        const parY = clamp(camY * 0.35, -bgPadY, bgPadY);
+        ctx.drawImage(
+          bgCanvas,
+          -bgPadX + parX,
+          -bgPadY + parY,
+          width + bgPadX * 2,
+          height + bgPadY * 2
+        );
 
-        // 2. Subtle ultra-thin orbital paths
+        // 2. Solar system scene in interactive camera transform
+        ctx.save();
+        ctx.translate(cx + camX, cy + camY);
+        ctx.scale(camZoom, camZoom);
+
         drawOrbits();
-
-        // 3. Soft, subdued central sun
         drawSun();
 
-        // 4. Cast shadows underneath all planets
+        // Subtle cast shadows trailing radially away from the sun
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
-          const awayAngle = Math.atan2(p.y - cy, p.x - cx);
+          const awayAngle = Math.atan2(p.wy, p.wx);
           drawPlanetShadow(p, awayAngle);
         }
 
-        // 5. Dynamically lit monochrome spheres
+        // 10 minimal shaded monochrome spheres
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
-          const awayAngle = Math.atan2(p.y - cy, p.x - cx);
+          const awayAngle = Math.atan2(p.wy, p.wx);
           drawPlanetSphere(p, awayAngle);
         }
+
+        ctx.restore();
+
+        // 3. Unified screen-space fine film-grain texture across background, sun, and planets
+        drawFilmGrainOverlay();
 
         requestAnimationFrame(render);
       }
 
-      // Listen to resize, orientationchange, and Safari visualViewport changes
+      // Responsive listeners
       let resizeRaf = 0;
       function scheduleResize() {
         if (resizeRaf) return;
