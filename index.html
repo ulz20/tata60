@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="A minimal monochrome granular interactive solar system with circular orbits and smooth pan/zoom camera.">
+  <meta name="description" content="A minimal monochrome granular interactive solar system with seamless planet zoom transitions and uncropped Reels-style photo gallery.">
   <title>Monochrome Solar System</title>
   <style>
     :root {
@@ -15,6 +15,11 @@
       --sab: env(safe-area-inset-bottom, 0px);
       --sal: env(safe-area-inset-left, 0px);
       --sar: env(safe-area-inset-right, 0px);
+      --fg: #f2f0eb;
+      --fg-muted: rgba(232, 230, 224, 0.72);
+      --fg-dim: rgba(232, 230, 224, 0.56);
+      --mono: 'SF Mono', ui-monospace, 'Menlo', 'Monaco', 'Consolas', monospace;
+      --serif: 'Cormorant Garamond', 'Didot', 'Bodoni MT', 'Playfair Display', Georgia, 'Times New Roman', serif;
     }
 
     *, *::before, *::after {
@@ -33,13 +38,18 @@
       position: fixed;
       inset: 0;
       background-color: #000000;
+      color: var(--fg);
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
       -webkit-tap-highlight-color: transparent;
     }
 
+    /* Full-bleed live canvas providing the unified dark granular space background */
     #solar-system {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
       display: block;
       width: 100%;
       height: 100%;
@@ -50,10 +60,372 @@
     #solar-system:active {
       cursor: grabbing;
     }
+
+    /* --------------------------------------------------------------
+       Transparent Planet Detail Overlay (shares dark space canvas)
+       -------------------------------------------------------------- */
+    #planet-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      background: transparent;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #planet-overlay.is-active {
+      visibility: visible;
+    }
+
+    #planet-overlay.is-interactive {
+      pointer-events: auto;
+    }
+
+    /* Fixed minimal top bar — crisp soft white on dark granular space */
+    #overlay-topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 25;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding:
+        calc(var(--sat) + 18px)
+        calc(var(--sar) + 22px)
+        20px
+        calc(var(--sal) + 22px);
+      color: var(--fg);
+      background: linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.50) 0%,
+        rgba(0, 0, 0, 0.16) 58%,
+        rgba(0, 0, 0, 0) 100%
+      );
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition:
+        opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #planet-overlay.ui-visible #overlay-topbar {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #overlay-back {
+      pointer-events: none;
+      appearance: none;
+      -webkit-appearance: none;
+      background: none;
+      border: none;
+      margin: 0;
+      padding: 6px 10px 6px 0;
+      color: inherit;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0.88;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    #planet-overlay.ui-visible #overlay-back {
+      pointer-events: auto;
+    }
+
+    #overlay-back:hover,
+    #overlay-back:active {
+      opacity: 1;
+      transform: translateX(-2px);
+    }
+
+    #overlay-progress {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      padding-top: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.90;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+    }
+
+    .progress-line {
+      display: block;
+      width: 36px;
+      height: 1px;
+      margin-top: 7px;
+      background-color: var(--fg);
+      opacity: 0.68;
+    }
+
+    /* Vertical Reels-style scroll-snap container */
+    #overlay-scroller {
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      overflow-y: hidden;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      touch-action: pan-y;
+      scrollbar-width: none;
+      background: transparent;
+    }
+
+    #planet-overlay.is-interactive #overlay-scroller {
+      overflow-y: auto;
+    }
+
+    #overlay-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Slide 1: Dark Space Editorial Overview (hero planet drawn live on canvas) */
+    .slide-overview {
+      position: relative;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      padding:
+        calc(var(--sat) + 64px)
+        calc(var(--sar) + 26px)
+        calc(var(--sab) + 18px)
+        calc(var(--sal) + 26px);
+      background: transparent;
+      color: var(--fg);
+    }
+
+    .overview-copy {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 460px;
+      text-align: center;
+      padding-bottom: 12px;
+      opacity: 0;
+      transform: translateY(16px);
+      transition:
+        opacity 0.50s cubic-bezier(0.22, 1, 0.36, 1) 0.05s,
+        transform 0.50s cubic-bezier(0.22, 1, 0.36, 1) 0.05s;
+    }
+
+    #planet-overlay.ui-visible .overview-copy {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #detail-title {
+      margin: 0 0 10px 0;
+      font-family: var(--serif);
+      font-size: clamp(2.15rem, 9.5vw, 3.25rem);
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      line-height: 1.04;
+      text-transform: uppercase;
+      color: var(--fg);
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+    }
+
+    #detail-caption {
+      margin: 0 auto;
+      font-family: var(--serif);
+      font-size: clamp(1rem, 4vw, 1.12rem);
+      font-weight: 400;
+      line-height: 1.48;
+      letter-spacing: 0.01em;
+      color: var(--fg-muted);
+      max-width: 36ch;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    #scroll-cue-btn {
+      position: relative;
+      z-index: 2;
+      appearance: none;
+      -webkit-appearance: none;
+      background: none;
+      border: none;
+      padding: 8px 18px 4px;
+      margin-top: 2px;
+      color: var(--fg);
+      cursor: pointer;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: translateY(10px);
+      transition:
+        opacity 0.50s cubic-bezier(0.22, 1, 0.36, 1) 0.14s,
+        transform 0.50s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
+    }
+
+    #planet-overlay.ui-visible #scroll-cue-btn {
+      opacity: 0.62;
+      transform: translateY(0);
+      animation: cue-bounce 2.2s ease-in-out 0.6s infinite;
+    }
+
+    #planet-overlay.ui-visible #scroll-cue-btn:hover {
+      opacity: 0.96;
+    }
+
+    @keyframes cue-bounce {
+      0%, 100% {
+        transform: translateY(0);
+        opacity: 0.48;
+      }
+      50% {
+        transform: translateY(6px);
+        opacity: 0.90;
+      }
+    }
+
+    /* Slides 2–4: Full, uncropped photos centered on the dark granular background */
+    .slide-photo {
+      position: relative;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding:
+        calc(var(--sat) + 66px)
+        calc(var(--sar) + 18px)
+        calc(var(--sab) + 42px)
+        calc(var(--sal) + 18px);
+      opacity: 1;
+      transition: opacity 0.24s ease;
+    }
+
+    #planet-overlay.is-closing .slide-photo {
+      opacity: 0;
+    }
+
+    .slide-photo img {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      display: block;
+      border-radius: 2px;
+      box-shadow: 0 18px 52px rgba(0, 0, 0, 0.52);
+      -webkit-user-drag: none;
+      user-select: none;
+    }
+
+    .slide-photo-meta {
+      position: absolute;
+      right: calc(var(--sar) + 22px);
+      bottom: calc(var(--sab) + 16px);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--fg-dim);
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+      opacity: 1;
+      transition: opacity 0.2s ease;
+    }
+
+    #planet-overlay.is-closing .slide-photo-meta {
+      opacity: 0;
+    }
+
+    @media (min-width: 768px) {
+      .overview-copy {
+        max-width: 520px;
+      }
+
+      .slide-photo {
+        padding:
+          calc(var(--sat) + 74px)
+          calc(var(--sar) + 40px)
+          calc(var(--sab) + 46px)
+          calc(var(--sal) + 40px);
+      }
+    }
   </style>
 </head>
 <body>
   <canvas id="solar-system" aria-label="Interactive monochrome circular solar system with 10 orbiting spheres"></canvas>
+
+  <!-- Transparent Planet Detail Overlay (floating over the live dark granular canvas) -->
+  <div id="planet-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <header id="overlay-topbar">
+      <button id="overlay-back" type="button" aria-label="Back to solar system">
+        <span aria-hidden="true">&larr;</span>
+        <span>BACK</span>
+      </button>
+      <div id="overlay-progress" aria-live="polite">
+        <span id="progress-text">0/10</span>
+        <span class="progress-line" aria-hidden="true"></span>
+      </div>
+    </header>
+
+    <main id="overlay-scroller">
+      <!-- Slide 1: Hero Planet Overview (planet itself rendered seamlessly on canvas) -->
+      <section class="slide-overview" aria-label="Planet overview">
+        <div class="overview-copy">
+          <h1 id="detail-title">PLANET 01</h1>
+          <p id="detail-caption">A quiet moment suspended in orbit. Scroll down to revisit the photographs from this chapter.</p>
+        </div>
+
+        <button id="scroll-cue-btn" type="button" aria-label="Scroll to photos">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14"></path>
+            <path d="m6 13 6 6 6-6"></path>
+          </svg>
+        </button>
+      </section>
+
+      <!-- Slides 2–4: Uncropped full-screen Reels-style photo gallery -->
+      <section class="slide-photo" aria-label="Photograph 1 of 3">
+        <img id="gallery-img-0" src="" alt="Planet memory photograph 1" decoding="async">
+        <span class="slide-photo-meta">01 / 03</span>
+      </section>
+      <section class="slide-photo" aria-label="Photograph 2 of 3">
+        <img id="gallery-img-1" src="" alt="Planet memory photograph 2" decoding="async">
+        <span class="slide-photo-meta">02 / 03</span>
+      </section>
+      <section class="slide-photo" aria-label="Photograph 3 of 3">
+        <img id="gallery-img-2" src="" alt="Planet memory photograph 3" decoding="async">
+        <span class="slide-photo-meta">03 / 03</span>
+      </section>
+    </main>
+  </div>
 
   <script>
     (function () {
@@ -62,17 +434,56 @@
       const canvas = document.getElementById('solar-system');
       const ctx = canvas.getContext('2d', { alpha: false });
 
-      // Prevent iOS Safari pinch-zoom, rubber-band bounce, and pull-to-refresh gestures.
+      // Overlay elements
+      const overlay = document.getElementById('planet-overlay');
+      const backBtn = document.getElementById('overlay-back');
+      const progressText = document.getElementById('progress-text');
+      const scroller = document.getElementById('overlay-scroller');
+      const detailTitle = document.getElementById('detail-title');
+      const detailCaption = document.getElementById('detail-caption');
+      const scrollCueBtn = document.getElementById('scroll-cue-btn');
+      const galleryImgs = [
+        document.getElementById('gallery-img-0'),
+        document.getElementById('gallery-img-1'),
+        document.getElementById('gallery-img-2')
+      ];
+
+      // ------------------------------------------------------------------
+      // View Transition State Machine
+      // 'map' | 'zooming-in' | 'detail' | 'zooming-out'
+      // ------------------------------------------------------------------
+      let viewState = 'map';
+      let transProgress = 0; // 0 = map, 1 = detail
+      let activePlanet = null;
+      let closeTimeoutId = null;
+      let savedCam = { x: 0, y: 0, zoom: 1 };
+      let startScreenX = 0;
+      let startScreenY = 0;
+      let heroR = 110;
+      let heroScreenY = 0;
+      let detailZoom = 4;
+      let heroAlpha = 1;
+      let isWaitingForPhotoFade = false;
+
+      const ZOOM_IN_DURATION = 0.78;  // seconds
+      const ZOOM_OUT_DURATION = 0.68; // seconds
+
+      // Prevent iOS Safari pinch-zoom, rubber-band bounce, and pull-to-refresh gestures
+      // while allowing native vertical scroll-snap inside #overlay-scroller when in detail view.
       const preventDefault = (e) => {
         if (e.cancelable) e.preventDefault();
       };
       document.addEventListener('gesturestart', preventDefault, { passive: false });
       document.addEventListener('gesturechange', preventDefault, { passive: false });
       document.addEventListener('gestureend', preventDefault, { passive: false });
-      document.addEventListener('touchmove', preventDefault, { passive: false });
+      document.addEventListener('touchmove', (e) => {
+        if (viewState !== 'detail' || !e.target.closest('#overlay-scroller')) {
+          if (e.cancelable) e.preventDefault();
+        }
+      }, { passive: false });
 
       // ------------------------------------------------------------------
-      // Deterministic PRNG & Helpers
+      // Helpers & Easing
       // ------------------------------------------------------------------
       function mulberry32(seed) {
         let a = seed >>> 0;
@@ -89,20 +500,144 @@
         return v < lo ? lo : (v > hi ? hi : v);
       }
 
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function easeOutCubic(t) {
+        const u = 1 - t;
+        return 1 - u * u * u;
+      }
+
+      function easeInOutCubic(t) {
+        return t < 0.5
+          ? 4 * t * t * t
+          : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+
       // ------------------------------------------------------------------
-      // 10 Minimal Planets (perfect circular orbits, varied sizes & angles)
+      // Persistent Collection State (localStorage)
       // ------------------------------------------------------------------
+      const STORAGE_KEY = 'tata60_opened_planets_v1';
+
+      function loadOpenedPlanets() {
+        const set = new Set();
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) {
+              for (let i = 0; i < arr.length; i++) {
+                const n = Number(arr[i]);
+                if (Number.isInteger(n) && n >= 0 && n < 10) set.add(n);
+              }
+            }
+          }
+        } catch (_) {}
+        return set;
+      }
+
+      function saveOpenedPlanets(set) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(set).sort((a, b) => a - b)));
+        } catch (_) {}
+      }
+
+      const openedPlanets = loadOpenedPlanets();
+
+      function updateProgressUI() {
+        progressText.textContent = `${openedPlanets.size}/${planets.length}`;
+      }
+
+      // ------------------------------------------------------------------
+      // Placeholder Granular Green Palette & Planet Specs
+      // ------------------------------------------------------------------
+      const PLACEHOLDER_GREEN_PALETTE = {
+        hi: [198, 232, 186],
+        mid: [88, 146, 94],
+        dark: [20, 42, 26],
+        deep: [6, 14, 8],
+        rim: [220, 248, 212],
+        glow: [92, 148, 96]
+      };
+
+      const PLACEHOLDER_PHOTOS = [
+        './fotke_cropped/img-261220174808-001_1.jpg',
+        './fotke_cropped/img-261220174808-001_2.jpg',
+        './fotke_cropped/img-261220175036-001_1.jpg'
+      ];
+
       const PLANET_SPECS = [
-        { orbit: 0.240, radius: 0.020, period: 30,  angle: 0.52 },
-        { orbit: 0.312, radius: 0.029, period: 42,  angle: 2.74 },
-        { orbit: 0.392, radius: 0.036, period: 55,  angle: 4.68 },
-        { orbit: 0.474, radius: 0.024, period: 69,  angle: 1.56 },
-        { orbit: 0.566, radius: 0.062, period: 85,  angle: 3.68 },
-        { orbit: 0.654, radius: 0.044, period: 102, angle: 5.54 },
-        { orbit: 0.742, radius: 0.032, period: 119, angle: 0.94 },
-        { orbit: 0.828, radius: 0.052, period: 136, angle: 2.24 },
-        { orbit: 0.914, radius: 0.027, period: 153, angle: 4.98 },
-        { orbit: 1.000, radius: 0.041, period: 170, angle: 3.12 }
+        {
+          orbit: 0.240, radius: 0.020, period: 30, angle: 0.52,
+          title: 'PLANET 01',
+          caption: 'A quiet moment suspended in orbit. Scroll down to revisit the photographs from this chapter.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.312, radius: 0.029, period: 42, angle: 2.74,
+          title: 'PLANET 02',
+          caption: 'Soft light held in memory. A short personal note for this planet goes right here.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.392, radius: 0.036, period: 55, angle: 4.68,
+          title: 'PLANET 03',
+          caption: 'Still frames turning slowly in time. Replace with your own story for this orbit.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.474, radius: 0.024, period: 69, angle: 1.56,
+          title: 'PLANET 04',
+          caption: 'Warmth kept between grain and shadow. Placeholder caption for planet four.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.566, radius: 0.062, period: 85, angle: 3.68,
+          title: 'PLANET 05',
+          caption: 'A favorite horizon drifting past the center. Add a personal reflection here later.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.654, radius: 0.044, period: 102, angle: 5.54,
+          title: 'PLANET 06',
+          caption: 'Notes from a calm afternoon. Swipe down for the gallery frames.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.742, radius: 0.032, period: 119, angle: 0.94,
+          title: 'PLANET 07',
+          caption: 'Traces of laughter and quiet evenings. Placeholder text for this memory.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.828, radius: 0.052, period: 136, angle: 2.24,
+          title: 'PLANET 08',
+          caption: 'Light gathered from further out. Ready for your custom message and colors.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 0.914, radius: 0.027, period: 153, angle: 4.98,
+          title: 'PLANET 09',
+          caption: 'Small fragments preserved carefully. Placeholder caption for planet nine.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        },
+        {
+          orbit: 1.000, radius: 0.041, period: 170, angle: 3.12,
+          title: 'PLANET 10',
+          caption: 'The outermost orbit, kept for last. Scroll down to view the final frames.',
+          photos: PLACEHOLDER_PHOTOS,
+          palette: PLACEHOLDER_GREEN_PALETTE
+        }
       ];
 
       const planets = PLANET_SPECS.map((spec, index) => ({
@@ -111,11 +646,19 @@
         radiusFrac: spec.radius,
         speed: (Math.PI * 2) / spec.period,
         angle: spec.angle,
+        title: spec.title,
+        caption: spec.caption,
+        photos: spec.photos,
+        palette: spec.palette,
+        colorMix: openedPlanets.has(index) ? 1 : 0, // 0 = monochrome, 1 = unlocked granular green
+        wasNewOnOpen: false,
         highlight: 0,
         wx: 0,
         wy: 0,
         r: 0
       }));
+
+      updateProgressUI();
 
       // ------------------------------------------------------------------
       // Cohesive Monochrome Film-Grain / Stipple Texture (256x256 tile)
@@ -131,7 +674,6 @@
         const rand = mulberry32(20261228);
 
         for (let i = 0; i < data.length; i += 4) {
-          // Soft triangular-like noise centered smoothly around mid-gray for authentic darkroom grain
           const n = (rand() + rand()) * 0.5;
           const v = Math.round(n * 255);
           data[i] = v;
@@ -172,6 +714,12 @@
         };
       }
 
+      function computeHeroMetrics(planet) {
+        heroR = Math.min(width * 0.30, height * 0.18, 138);
+        heroScreenY = cy - height * 0.055;
+        detailZoom = heroR / Math.max(1, planet.r);
+      }
+
       function rebuildBackground() {
         bgPadX = Math.ceil(width * 0.30);
         bgPadY = Math.ceil(height * 0.30);
@@ -188,7 +736,6 @@
         bgCtx.fillStyle = '#000000';
         bgCtx.fillRect(0, 0, bw, bh);
 
-        // Deep matte black transitioning smoothly toward dark charcoal near the center
         const maxDist = Math.hypot(Math.max(bcx, bw - bcx), Math.max(bcy, bh - bcy));
         const bgGrad = bgCtx.createRadialGradient(bcx, bcy, 0, bcx, bcy, maxDist);
         bgGrad.addColorStop(0.0, '#262626');
@@ -199,7 +746,6 @@
         bgCtx.fillStyle = bgGrad;
         bgCtx.fillRect(0, 0, bw, bh);
 
-        // Sparse, ultra-subtle monochrome cosmic dust specks
         const rand = mulberry32(918273);
         const dustCount = Math.min(180, Math.max(70, Math.round((bw * bh) / 6800)));
         for (let i = 0; i < dustCount; i++) {
@@ -243,13 +789,126 @@
 
         cx = (safeLeft + safeRight) * 0.5;
         cy = (safeTop + safeBottom) * 0.5;
-
-        // Perfect circular solar system nicely proportioned inside the viewport
         outerR = Math.min(safeW, safeH) * 0.47;
+
+        // Recompute planet radius immediately if active
+        for (let i = 0; i < planets.length; i++) {
+          const p = planets[i];
+          const orbitR = outerR * p.orbit;
+          p.wx = Math.cos(p.angle) * orbitR;
+          p.wy = Math.sin(p.angle) * orbitR;
+          p.r = outerR * p.radiusFrac;
+        }
+
+        if (activePlanet && viewState !== 'map') {
+          computeHeroMetrics(activePlanet);
+        }
 
         clampCameraTargets();
         rebuildBackground();
       }
+
+      // ------------------------------------------------------------------
+      // Seamless Click-to-Planet Zoom & Reverse Back Transition
+      // ------------------------------------------------------------------
+      function startZoomToPlanet(planet) {
+        if (!planet || viewState !== 'map') return;
+        if (closeTimeoutId) {
+          clearTimeout(closeTimeoutId);
+          closeTimeoutId = null;
+        }
+
+        activePlanet = planet;
+        velX = 0;
+        velY = 0;
+        isWaitingForPhotoFade = false;
+        heroAlpha = 1;
+        canvas.style.cursor = 'default';
+
+        // Capture exact starting camera & planet screen position
+        savedCam = { x: camX, y: camY, zoom: camZoom };
+        startScreenX = cx + camX + planet.wx * camZoom;
+        startScreenY = cy + camY + planet.wy * camZoom;
+        computeHeroMetrics(planet);
+
+        // Unlock & persist collection state (crossfade from monochrome if newly opened)
+        if (!openedPlanets.has(planet.index)) {
+          planet.wasNewOnOpen = true;
+          openedPlanets.add(planet.index);
+          saveOpenedPlanets(openedPlanets);
+        } else {
+          planet.wasNewOnOpen = false;
+          planet.colorMix = 1;
+        }
+        updateProgressUI();
+
+        // Populate editorial content & full uncropped photo slides
+        detailTitle.textContent = planet.title;
+        detailCaption.textContent = planet.caption;
+        galleryImgs.forEach((img, idx) => {
+          const src = planet.photos[idx] || PLACEHOLDER_PHOTOS[idx];
+          if (img.getAttribute('src') !== src) {
+            img.src = src;
+          }
+          img.alt = `${planet.title} photograph ${idx + 1}`;
+        });
+
+        scroller.scrollTop = 0;
+        overlay.classList.remove('is-closing', 'is-interactive', 'ui-visible');
+        overlay.classList.add('is-active');
+        overlay.setAttribute('aria-hidden', 'false');
+
+        viewState = 'zooming-in';
+        transProgress = 0;
+      }
+
+      function closePlanetDetail() {
+        if (viewState !== 'detail' && viewState !== 'zooming-in') return;
+        if (isWaitingForPhotoFade) return;
+
+        // Fade out overlay UI immediately
+        overlay.classList.remove('ui-visible', 'is-interactive');
+        overlay.setAttribute('aria-hidden', 'true');
+
+        if (activePlanet) {
+          activePlanet.colorMix = 1;
+          activePlanet.wasNewOnOpen = false;
+        }
+
+        const beginZoomOut = () => {
+          overlay.classList.remove('is-closing');
+          if (activePlanet) {
+            computeHeroMetrics(activePlanet);
+          }
+          viewState = 'zooming-out';
+          if (transProgress <= 0) transProgress = 1;
+        };
+
+        // If scrolled down on a photo slide, smoothly fade out the photo first, then reverse-zoom
+        if (viewState === 'detail' && scroller.scrollTop > 4) {
+          isWaitingForPhotoFade = true;
+          overlay.classList.add('is-closing');
+          closeTimeoutId = setTimeout(() => {
+            closeTimeoutId = null;
+            isWaitingForPhotoFade = false;
+            scroller.scrollTop = 0;
+            heroAlpha = 1;
+            beginZoomOut();
+          }, 220);
+        } else {
+          heroAlpha = 1;
+          beginZoomOut();
+        }
+      }
+
+      backBtn.addEventListener('click', closePlanetDetail);
+      scrollCueBtn.addEventListener('click', () => {
+        if (viewState !== 'detail') return;
+        scroller.scrollTo({
+          top: scroller.clientHeight || window.innerHeight,
+          behavior: 'smooth'
+        });
+      });
 
       // ------------------------------------------------------------------
       // Interactive Camera (Pan w/ Inertia, Pinch/Wheel Zoom, Double-Tap Reset)
@@ -288,7 +947,7 @@
         };
       }
 
-      function illuminateNearestPlanet(sx, sy) {
+      function findNearestPlanet(sx, sy) {
         const wx = (sx - (cx + camX)) / camZoom;
         const wy = (sy - (cy + camY)) / camZoom;
         let closest = null;
@@ -296,16 +955,15 @@
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
           const d = Math.hypot(wx - p.wx, wy - p.wy);
-          const hitR = Math.max(p.r * 2.0, 24 / camZoom);
+          const hitR = Math.max(p.r * 2.2, 26 / camZoom);
           if (d < hitR && d < closestDist) {
             closestDist = d;
             closest = p;
           }
         }
-        if (closest) closest.highlight = 1;
+        return closest;
       }
 
-      // Multi-pointer tracking
       const pointers = new Map();
       let downX = 0;
       let downY = 0;
@@ -329,6 +987,7 @@
       }
 
       canvas.addEventListener('pointerdown', (e) => {
+        if (viewState !== 'map') return;
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -353,6 +1012,13 @@
       });
 
       canvas.addEventListener('pointermove', (e) => {
+        if (viewState !== 'map') return;
+
+        if (pointers.size === 0 && e.pointerType === 'mouse') {
+          canvas.style.cursor = findNearestPlanet(e.clientX, e.clientY) ? 'pointer' : 'grab';
+          return;
+        }
+
         const prev = pointers.get(e.pointerId);
         if (!prev) return;
         const dx = e.clientX - prev.x;
@@ -370,7 +1036,6 @@
           targetY += dy;
           clampCameraTargets();
 
-          // Smoothed pointer velocity for inertia coasting on release
           const instVx = clamp(dx / dt, -2600, 2600);
           const instVy = clamp(dy / dt, -2600, 2600);
           velX = velX * 0.45 + instVx * 0.55;
@@ -403,22 +1068,27 @@
         pointers.delete(e.pointerId);
 
         if (pointers.size === 0) {
-          // Discard stale inertia if pointer paused before lifting
           if (performance.now() - lastMoveTime > 90) {
             velX = 0;
             velY = 0;
           }
 
-          if (!wasPinching && maxMove < 10) {
+          if (!wasPinching && maxMove < 10 && viewState === 'map') {
             velX = 0;
             velY = 0;
-            const now = performance.now();
-            if (now - lastTapTime < 290) {
-              resetCamera();
+            const hit = findNearestPlanet(e.clientX, e.clientY);
+            if (hit) {
+              hit.highlight = 1;
               lastTapTime = 0;
+              startZoomToPlanet(hit);
             } else {
-              lastTapTime = now;
-              illuminateNearestPlanet(e.clientX, e.clientY);
+              const now = performance.now();
+              if (now - lastTapTime < 290) {
+                resetCamera();
+                lastTapTime = 0;
+              } else {
+                lastTapTime = now;
+              }
             }
           }
           wasPinching = false;
@@ -433,11 +1103,14 @@
       canvas.addEventListener('pointercancel', onPointerEnd);
 
       canvas.addEventListener('dblclick', (e) => {
+        if (viewState !== 'map') return;
+        if (findNearestPlanet(e.clientX, e.clientY)) return;
         e.preventDefault();
         resetCamera();
       });
 
       canvas.addEventListener('wheel', (e) => {
+        if (viewState !== 'map') return;
         e.preventDefault();
         velX = 0;
         velY = 0;
@@ -450,10 +1123,17 @@
         clampCameraTargets();
       }, { passive: false });
 
-      // Keyboard controls: Space pause/resume, R or 0 reset camera
       let isPaused = false;
       let timeScale = 1;
       window.addEventListener('keydown', (e) => {
+        if (viewState !== 'map') {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closePlanetDetail();
+          }
+          return;
+        }
+
         if (e.code === 'Space') {
           e.preventDefault();
           isPaused = !isPaused;
@@ -463,10 +1143,13 @@
       });
 
       // ------------------------------------------------------------------
-      // Rendering (Strictly Monochrome, Minimal Granular Spheres)
+      // Rendering (Unified Dark Granular Space + Live Hero Planet)
       // ------------------------------------------------------------------
-      function drawOrbits() {
+      function drawOrbits(mapFade) {
+        if (mapFade <= 0.002) return;
         const zoomStrokeScale = 1 / Math.pow(camZoom, 0.7);
+        ctx.save();
+        ctx.globalAlpha = mapFade;
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
           const r = outerR * p.orbit;
@@ -476,18 +1159,30 @@
           const alpha = baseAlpha + p.highlight * 0.24;
           const lineW = ((0.80 - t * 0.16) + p.highlight * 0.40) * zoomStrokeScale;
 
-          ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          if (p.colorMix > 0.01) {
+            const m = p.colorMix;
+            const cr = Math.round(lerp(255, 176, m));
+            const cg = Math.round(lerp(255, 214, m));
+            const cb = Math.round(lerp(255, 174, m));
+            ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${(alpha + 0.04 * m).toFixed(3)})`;
+          } else {
+            ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          }
           ctx.lineWidth = lineW;
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.stroke();
         }
+        ctx.restore();
       }
 
-      function drawSun() {
+      function drawSun(mapFade) {
+        if (mapFade <= 0.002) return;
         const sunR = outerR * 0.125;
 
-        // Wide atmospheric haze fading naturally into the matte black background
+        ctx.save();
+        ctx.globalAlpha = mapFade;
+
         const outerHazeR = outerR * 0.68;
         const outerHaze = ctx.createRadialGradient(0, 0, sunR * 0.35, 0, 0, outerHazeR);
         outerHaze.addColorStop(0.0, 'rgba(195, 195, 195, 0.18)');
@@ -499,7 +1194,6 @@
         ctx.arc(0, 0, outerHazeR, 0, Math.PI * 2);
         ctx.fill();
 
-        // Soft layered corona
         const coronaR = sunR * 2.55;
         const corona = ctx.createRadialGradient(0, 0, sunR * 0.38, 0, 0, coronaR);
         corona.addColorStop(0.0, 'rgba(235, 235, 235, 0.48)');
@@ -511,7 +1205,6 @@
         ctx.arc(0, 0, coronaR, 0, Math.PI * 2);
         ctx.fill();
 
-        // Atmospheric soft white/light-gray luminous core (never harsh or flat)
         const core = ctx.createRadialGradient(0, 0, 0, 0, 0, sunR);
         core.addColorStop(0.0, '#f4f4f4');
         core.addColorStop(0.56, '#dcdcdc');
@@ -521,10 +1214,14 @@
         ctx.beginPath();
         ctx.arc(0, 0, sunR, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.restore();
       }
 
-      function drawPlanetShadow(p, awayAngle) {
+      function drawPlanetShadow(p, awayAngle, alpha) {
+        if (alpha <= 0.002) return;
         ctx.save();
+        ctx.globalAlpha = alpha;
         ctx.translate(p.wx, p.wy);
         ctx.rotate(awayAngle);
         ctx.scale(2.2, 0.86);
@@ -543,44 +1240,95 @@
         ctx.restore();
       }
 
-      function drawPlanetSphere(p, awayAngle) {
-        const ux = -Math.cos(awayAngle);
-        const uy = -Math.sin(awayAngle);
+      function drawPlanetSphere(p, awayAngle, alpha, isHero) {
+        if (alpha <= 0.002) return;
         const r = p.r;
+        const m = clamp(p.colorMix, 0, 1);
 
-        // Subtle brightness falloff from inner to outer orbits
+        // Smoothly blend lighting direction from orbital sun vector to a sculpted hero angle
+        let ux = -Math.cos(awayAngle);
+        let uy = -Math.sin(awayAngle);
+        if (isHero && transProgress > 0) {
+          const heroBlend = easeInOutCubic(transProgress);
+          const hx = -0.68;
+          const hy = -0.73;
+          ux = lerp(ux, hx, heroBlend);
+          uy = lerp(uy, hy, heroBlend);
+          const len = Math.hypot(ux, uy) || 1;
+          ux /= len;
+          uy /= len;
+        }
+
+        // Interpolate monochrome <-> unlocked granular green palette by colorMix
         const distNorm = clamp((p.orbit - 0.24) / 0.76, 0, 1);
-        const hi = Math.round(220 - distNorm * 38); // 220 (#dcdcdc) -> 182 (#b6b6b6)
-        const mid = Math.round(118 - distNorm * 28);
-        const dark = 30; // #1e1e1e
-        const deep = 7;  // #070707
+        const mHi = 220 - distNorm * 38;
+        const mMid = 118 - distNorm * 28;
+        const pal = p.palette;
+
+        const hiR = Math.round(lerp(mHi, pal.hi[0], m));
+        const hiG = Math.round(lerp(mHi, pal.hi[1], m));
+        const hiB = Math.round(lerp(mHi, pal.hi[2], m));
+
+        const midR = Math.round(lerp(mMid, pal.mid[0], m));
+        const midG = Math.round(lerp(mMid, pal.mid[1], m));
+        const midB = Math.round(lerp(mMid, pal.mid[2], m));
+
+        const dkR = Math.round(lerp(30, pal.dark[0], m));
+        const dkG = Math.round(lerp(30, pal.dark[1], m));
+        const dkB = Math.round(lerp(30, pal.dark[2], m));
+
+        const dpR = Math.round(lerp(7, pal.deep[0], m));
+        const dpG = Math.round(lerp(7, pal.deep[1], m));
+        const dpB = Math.round(lerp(7, pal.deep[2], m));
 
         ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // Subtle atmospheric halo (grows gently as the planet becomes the hero sphere)
+        if (m > 0.01) {
+          const haloScale = isHero ? lerp(1.85, 2.28, transProgress) : 1.85;
+          const haloAlpha = (isHero ? lerp(0.30, 0.42, transProgress) : 0.30) * m;
+          const haloR = r * haloScale;
+          const halo = ctx.createRadialGradient(p.wx, p.wy, r * 0.38, p.wx, p.wy, haloR);
+          halo.addColorStop(0.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${haloAlpha.toFixed(3)})`);
+          halo.addColorStop(0.55, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${(haloAlpha * 0.32).toFixed(3)})`);
+          halo.addColorStop(1.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, 0)`);
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(p.wx, p.wy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Clipped sphere shading
         ctx.beginPath();
         ctx.arc(p.wx, p.wy, r, 0, Math.PI * 2);
         ctx.clip();
 
-        // Smooth dynamic sphere gradient oriented toward/away from the sun
-        const fx = p.wx + ux * r * 0.48;
-        const fy = p.wy + uy * r * 0.48;
+        const fx = p.wx + ux * r * 0.46;
+        const fy = p.wy + uy * r * 0.46;
         const gx = p.wx - ux * r * 0.12;
         const gy = p.wy - uy * r * 0.12;
         const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.20);
-        grad.addColorStop(0.0, `rgb(${hi}, ${hi}, ${hi})`);
-        grad.addColorStop(0.42, `rgb(${mid}, ${mid}, ${mid})`);
-        grad.addColorStop(0.76, `rgb(${dark}, ${dark}, ${dark})`);
-        grad.addColorStop(1.0, `rgb(${deep}, ${deep}, ${deep})`);
+        grad.addColorStop(0.0, `rgb(${hiR}, ${hiG}, ${hiB})`);
+        grad.addColorStop(0.42, `rgb(${midR}, ${midG}, ${midB})`);
+        grad.addColorStop(0.76, `rgb(${dkR}, ${dkG}, ${dkB})`);
+        grad.addColorStop(1.0, `rgb(${dpR}, ${dpG}, ${dpB})`);
 
         ctx.fillStyle = grad;
         ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
 
         // Delicate sun-facing crescent rim glow
+        const rimR = Math.round(lerp(240, pal.rim[0], m));
+        const rimG = Math.round(lerp(240, pal.rim[1], m));
+        const rimB = Math.round(lerp(240, pal.rim[2], m));
+        const rimA = lerp(0.18, 0.28, m);
+
         const rimX = p.wx + ux * r * 0.90;
         const rimY = p.wy + uy * r * 0.90;
-        const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.72);
-        rimGrad.addColorStop(0.0, 'rgba(240, 240, 240, 0.18)');
-        rimGrad.addColorStop(0.55, 'rgba(225, 225, 225, 0.06)');
-        rimGrad.addColorStop(1.0, 'rgba(220, 220, 220, 0)');
+        const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.76);
+        rimGrad.addColorStop(0.0, `rgba(${rimR}, ${rimG}, ${rimB}, ${rimA.toFixed(3)})`);
+        rimGrad.addColorStop(0.55, `rgba(${rimR}, ${rimG}, ${rimB}, ${(rimA * 0.34).toFixed(3)})`);
+        rimGrad.addColorStop(1.0, `rgba(${rimR}, ${rimG}, ${rimB}, 0)`);
         ctx.fillStyle = rimGrad;
         ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
 
@@ -590,7 +1338,6 @@
       function drawFilmGrainOverlay() {
         if (!grainPattern) return;
 
-        // 1. Subtle soft-light pass gives rich darkroom texture across sun, glow, and planets
         ctx.save();
         ctx.globalCompositeOperation = 'soft-light';
         ctx.globalAlpha = 0.28;
@@ -598,7 +1345,6 @@
         ctx.fillRect(0, 0, width, height);
         ctx.restore();
 
-        // 2. Gentle normal stipple pass binds the dark charcoal background with the same tactile grain
         ctx.save();
         ctx.globalAlpha = 0.055;
         ctx.fillStyle = grainPattern;
@@ -616,27 +1362,94 @@
         lastTime = now;
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
-        // Apply smooth inertia coasting after releasing a drag gesture
-        if (pointers.size === 0 && (Math.abs(velX) > 1 || Math.abs(velY) > 1)) {
-          targetX += velX * dt;
-          targetY += velY * dt;
-          clampCameraTargets();
-          const friction = Math.exp(-dt * 5.5);
-          velX *= friction;
-          velY *= friction;
-          if (Math.abs(velX) < 1) velX = 0;
-          if (Math.abs(velY) < 1) velY = 0;
+        // Update transition progress & camera
+        if (viewState === 'zooming-in') {
+          transProgress = Math.min(1, transProgress + dt / ZOOM_IN_DURATION);
+          const e = easeInOutCubic(transProgress);
+
+          if (activePlanet) {
+            const curZoom = savedCam.zoom * Math.pow(detailZoom / savedCam.zoom, e);
+            const sx = lerp(startScreenX, cx, e);
+            const sy = lerp(startScreenY, heroScreenY, e);
+            camZoom = curZoom;
+            camX = sx - cx - activePlanet.wx * curZoom;
+            camY = sy - cy - activePlanet.wy * curZoom;
+
+            if (activePlanet.wasNewOnOpen) {
+              activePlanet.colorMix = easeOutCubic(clamp((transProgress - 0.10) / 0.68, 0, 1));
+            }
+          }
+
+          // Gracefully reveal topbar, title, caption, and scroll cue near end of zoom
+          if (transProgress >= 0.76 && !overlay.classList.contains('ui-visible')) {
+            overlay.classList.add('ui-visible');
+          }
+
+          if (transProgress >= 1) {
+            if (activePlanet) activePlanet.colorMix = 1;
+            viewState = 'detail';
+            overlay.classList.add('is-interactive');
+          }
+        } else if (viewState === 'detail') {
+          // Lock hero planet physically to Slide 1 so it glides upward when swiping to photos
+          const scrollerH = scroller.clientHeight || height || 1;
+          const scrollOffset = scroller.scrollTop || 0;
+          if (activePlanet) {
+            camZoom = detailZoom;
+            camX = -activePlanet.wx * detailZoom;
+            camY = (heroScreenY - cy - scrollOffset) - activePlanet.wy * detailZoom;
+          }
+          if (!isWaitingForPhotoFade) {
+            heroAlpha = clamp(1 - scrollOffset / (scrollerH * 0.72), 0, 1);
+          }
+        } else if (viewState === 'zooming-out') {
+          transProgress = Math.max(0, transProgress - dt / ZOOM_OUT_DURATION);
+          const e = easeInOutCubic(transProgress);
+
+          if (activePlanet) {
+            const curZoom = savedCam.zoom * Math.pow(detailZoom / savedCam.zoom, e);
+            const sx = lerp(startScreenX, cx, e);
+            const sy = lerp(startScreenY, heroScreenY, e);
+            camZoom = curZoom;
+            camX = sx - cx - activePlanet.wx * curZoom;
+            camY = sy - cy - activePlanet.wy * curZoom;
+          }
+
+          if (transProgress <= 0) {
+            viewState = 'map';
+            camX = savedCam.x;
+            camY = savedCam.y;
+            camZoom = savedCam.zoom;
+            targetX = savedCam.x;
+            targetY = savedCam.y;
+            targetZoom = savedCam.zoom;
+            activePlanet = null;
+            heroAlpha = 1;
+            overlay.classList.remove('is-active', 'is-interactive', 'ui-visible', 'is-closing');
+          }
+        } else {
+          // Normal interactive map mode with inertia & damping
+          if (pointers.size === 0 && (Math.abs(velX) > 1 || Math.abs(velY) > 1)) {
+            targetX += velX * dt;
+            targetY += velY * dt;
+            clampCameraTargets();
+            const friction = Math.exp(-dt * 5.5);
+            velX *= friction;
+            velY *= friction;
+            if (Math.abs(velX) < 1) velX = 0;
+            if (Math.abs(velY) < 1) velY = 0;
+          }
+
+          const camLerp = 1 - Math.exp(-dt * 12);
+          camX += (targetX - camX) * camLerp;
+          camY += (targetY - camY) * camLerp;
+          camZoom += (targetZoom - camZoom) * camLerp;
         }
 
-        // Smooth camera damping
-        const camLerp = 1 - Math.exp(-dt * 12);
-        camX += (targetX - camX) * camLerp;
-        camY += (targetY - camY) * camLerp;
-        camZoom += (targetZoom - camZoom) * camLerp;
-
-        // Smooth pause/resume
-        const targetScale = isPaused ? 0 : 1;
-        timeScale += (targetScale - timeScale) * Math.min(1, dt * 6);
+        // Smooth orbital pause during zoom/detail and resume on return
+        const wantMotion = (viewState === 'map' && !isPaused);
+        const targetScale = wantMotion ? 1 : 0;
+        timeScale += (targetScale - timeScale) * Math.min(1, dt * (wantMotion ? 5.5 : 8.5));
 
         // Update circular orbital positions
         for (let i = 0; i < planets.length; i++) {
@@ -652,11 +1465,19 @@
           }
         }
 
-        // 1. Matte black/charcoal radial gradient background with subtle 0.35x parallax
+        // Fade out orbits, sun, shadows & other planets smoothly during zoom
+        const mapFade = viewState === 'map'
+          ? 1
+          : (viewState === 'detail'
+            ? 0
+            : 1 - easeOutCubic(clamp(transProgress / 0.72, 0, 1)));
+
+        // 1. Deep matte charcoal-to-black radial gradient background with gentle parallax
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, width, height);
-        const parX = clamp(camX * 0.35, -bgPadX, bgPadX);
-        const parY = clamp(camY * 0.35, -bgPadY, bgPadY);
+        const parFactor = viewState === 'map' ? 0.35 : 0.14 * mapFade;
+        const parX = clamp(camX * parFactor, -bgPadX, bgPadX);
+        const parY = clamp(camY * parFactor, -bgPadY, bgPadY);
         ctx.drawImage(
           bgCanvas,
           -bgPadX + parX,
@@ -665,37 +1486,43 @@
           height + bgPadY * 2
         );
 
-        // 2. Solar system scene in interactive camera transform
+        // 2. Solar system scene in live camera transform
         ctx.save();
         ctx.translate(cx + camX, cy + camY);
         ctx.scale(camZoom, camZoom);
 
-        drawOrbits();
-        drawSun();
+        drawOrbits(mapFade);
+        drawSun(mapFade);
 
-        // Subtle cast shadows trailing radially away from the sun
+        // Cast shadows underneath planets (fade out cleanly as map clears)
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
           const awayAngle = Math.atan2(p.wy, p.wx);
-          drawPlanetShadow(p, awayAngle);
+          drawPlanetShadow(p, awayAngle, mapFade);
         }
 
-        // 10 minimal shaded monochrome spheres
+        // Non-selected planets
         for (let i = 0; i < planets.length; i++) {
           const p = planets[i];
+          if (activePlanet && p === activePlanet && viewState !== 'map') continue;
           const awayAngle = Math.atan2(p.wy, p.wx);
-          drawPlanetSphere(p, awayAngle);
+          drawPlanetSphere(p, awayAngle, mapFade, false);
+        }
+
+        // Selected hero planet rendered cleanly on top
+        if (activePlanet && viewState !== 'map') {
+          const awayAngle = Math.atan2(activePlanet.wy, activePlanet.wx);
+          drawPlanetSphere(activePlanet, awayAngle, heroAlpha, true);
         }
 
         ctx.restore();
 
-        // 3. Unified screen-space fine film-grain texture across background, sun, and planets
+        // 3. Unified screen-space fine film-grain texture across background, planets & hero view
         drawFilmGrainOverlay();
 
         requestAnimationFrame(render);
       }
 
-      // Responsive listeners
       let resizeRaf = 0;
       function scheduleResize() {
         if (resizeRaf) return;
