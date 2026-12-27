@@ -558,7 +558,19 @@
         dark: [20, 42, 26],
         deep: [6, 14, 8],
         rim: [220, 248, 212],
-        glow: [92, 148, 96]
+        glow: [92, 148, 96],
+        orbitTint: [176, 214, 174]
+      };
+
+      const PLANET_OF_LOVE_PALETTE = {
+        hi: [254, 224, 236],       // luminous pearl-blush highlight
+        mid: [232, 114, 162],      // vibrant rose pink
+        dark: [82, 22, 50],        // deep berry-rose shadow
+        deep: [16, 4, 11],         // deep rose-charcoal shadow
+        rim: [255, 226, 240],      // sunlit pearl-rose rim
+        glow: [232, 114, 164],     // soft ambient pink halo
+        glowInner: [248, 168, 202],// warm blush-pink inner aura
+        orbitTint: [242, 168, 198] // subtle rose-pink orbit tint when unlocked
       };
 
       const PLACEHOLDER_PHOTOS = [
@@ -570,10 +582,11 @@
       const PLANET_SPECS = [
         {
           orbit: 0.240, radius: 0.020, period: 30, angle: 0.52,
-          title: 'PLANET 01',
+          title: 'Planet of Love',
           caption: 'A quiet moment suspended in orbit. Scroll down to revisit the photographs from this chapter.',
           photos: PLACEHOLDER_PHOTOS,
-          palette: PLACEHOLDER_GREEN_PALETTE
+          palette: PLANET_OF_LOVE_PALETTE,
+          textureType: 'planet-of-love'
         },
         {
           orbit: 0.312, radius: 0.029, period: 42, angle: 2.74,
@@ -650,7 +663,9 @@
         caption: spec.caption,
         photos: spec.photos,
         palette: spec.palette,
-        colorMix: openedPlanets.has(index) ? 1 : 0, // 0 = monochrome, 1 = unlocked granular green
+        textureType: spec.textureType || null,
+        customRenderer: null,
+        colorMix: openedPlanets.has(index) ? 1 : 0, // 0 = monochrome, 1 = unlocked color/texture
         wasNewOnOpen: false,
         highlight: 0,
         wx: 0,
@@ -687,6 +702,576 @@
 
       const grainTile = createFilmGrainTile();
       const grainPattern = ctx.createPattern(grainTile, 'repeat');
+
+      // ------------------------------------------------------------------
+      // Dedicated WebGL 1.0 2-Pass Shader Renderer — Planet of Love (640x640)
+      // Pass 1: Pre-rendered 6-octave domain-warped 3D Simplex fBM albedo + height
+      // Pass 2: Cached per-pixel 3D normal-mapped sun shading, Fresnel rim & grain
+      // ------------------------------------------------------------------
+      const PLANET_TEX_SIZE = 640;
+
+      function createPlanetOfLoveWebGL(size) {
+        const glCanvas = document.createElement('canvas');
+        glCanvas.width = size;
+        glCanvas.height = size;
+        const opts = {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true
+        };
+        const gl = glCanvas.getContext('webgl', opts) || glCanvas.getContext('experimental-webgl', opts);
+        if (!gl) return null;
+
+        function compileShader(type, src) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            console.error('Planet of Love shader error:', gl.getShaderInfoLog(sh));
+            gl.deleteShader(sh);
+            return null;
+          }
+          return sh;
+        }
+
+        function createProgram(vsSrc, fsSrc) {
+          const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+          const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+          if (!vs || !fs) return null;
+          const prog = gl.createProgram();
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            console.error('Planet of Love program link error:', gl.getProgramInfoLog(prog));
+            gl.deleteProgram(prog);
+            return null;
+          }
+          return prog;
+        }
+
+        const vsSource = [
+          'attribute vec2 aPos;',
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vUv = aPos * 0.5 + 0.5;',
+          '  gl_Position = vec4(aPos, 0.0, 1.0);',
+          '}'
+        ].join('\n');
+
+        const fsAlbedo = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          '',
+          'vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }',
+          'vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }',
+          '',
+          'float snoise(vec3 v) {',
+          '  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);',
+          '  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);',
+          '  vec3 i = floor(v + dot(v, C.yyy));',
+          '  vec3 x0 = v - i + dot(i, C.xxx);',
+          '  vec3 g = step(x0.yzx, x0.xyz);',
+          '  vec3 l = 1.0 - g;',
+          '  vec3 i1 = min(g.xyz, l.zxy);',
+          '  vec3 i2 = max(g.xyz, l.zxy);',
+          '  vec3 x1 = x0 - i1 + C.xxx;',
+          '  vec3 x2 = x0 - i2 + C.yyy;',
+          '  vec3 x3 = x0 - D.yyy;',
+          '  i = mod289(i);',
+          '  vec4 p = permute(permute(permute(',
+          '    i.z + vec4(0.0, i1.z, i2.z, 1.0))',
+          '    + i.y + vec4(0.0, i1.y, i2.y, 1.0))',
+          '    + i.x + vec4(0.0, i1.x, i2.x, 1.0));',
+          '  float n_ = 0.142857142857;',
+          '  vec3 ns = n_ * D.wyz - D.xzx;',
+          '  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);',
+          '  vec4 x_ = floor(j * ns.z);',
+          '  vec4 y_ = floor(j - 7.0 * x_);',
+          '  vec4 x = x_ * ns.x + ns.yyyy;',
+          '  vec4 y = y_ * ns.x + ns.yyyy;',
+          '  vec4 h = 1.0 - abs(x) - abs(y);',
+          '  vec4 b0 = vec4(x.xy, y.xy);',
+          '  vec4 b1 = vec4(x.zw, y.zw);',
+          '  vec4 s0 = floor(b0) * 2.0 + 1.0;',
+          '  vec4 s1 = floor(b1) * 2.0 + 1.0;',
+          '  vec4 sh = -step(h, vec4(0.0));',
+          '  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;',
+          '  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;',
+          '  vec3 p0 = vec3(a0.xy, h.x);',
+          '  vec3 p1 = vec3(a0.zw, h.y);',
+          '  vec3 p2 = vec3(a1.xy, h.z);',
+          '  vec3 p3 = vec3(a1.zw, h.w);',
+          '  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));',
+          '  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;',
+          '  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);',
+          '  m = m * m;',
+          '  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));',
+          '}',
+          '',
+          'float fbm6(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 6; i++) {',
+          '    sum += amp * snoise(p);',
+          '    norm += amp;',
+          '    p = p * 2.06 + vec3(1.7, -1.2, 0.9);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float ridged5(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 5; i++) {',
+          '    float n = 1.0 - abs(snoise(p));',
+          '    sum += amp * n * n;',
+          '    norm += amp;',
+          '    p = p * 2.12 + vec3(-1.3, 1.8, 1.1);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  if (r2 > 1.03) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - r2));',
+          '  // Diagonal axial tilt so swirling bands wrap naturally around the 3D limb',
+          '  float cXY = cos(-0.46); float sXY = sin(-0.46);',
+          '  float cYZ = cos(0.26);  float sYZ = sin(0.26);',
+          '  vec3 p1 = vec3(nx * cXY - ny * sXY, nx * sXY + ny * cXY, nz);',
+          '  vec3 p = vec3(p1.x, p1.y * cYZ - p1.z * sYZ, p1.y * sYZ + p1.z * cYZ);',
+          '',
+          '  // Triple-stage domain warping for crisp swirling fluid turbulence (Ref 2)',
+          '  vec3 q = vec3(',
+          '    fbm6(p * 1.55 + vec3(0.0, 0.0, 0.0)),',
+          '    fbm6(p * 1.55 + vec3(5.2, 1.3, 2.8)),',
+          '    fbm6(p * 1.55 + vec3(-2.7, 4.1, 1.6))',
+          '  );',
+          '  vec3 r = vec3(',
+          '    fbm6(p * 2.65 + 1.85 * q + vec3(1.7, 9.2, 3.4)),',
+          '    fbm6(p * 2.65 + 1.85 * q + vec3(8.3, 2.8, -4.1)),',
+          '    fbm6(p * 2.65 + 1.85 * q + vec3(-3.9, 6.4, 2.1))',
+          '  );',
+          '  float swirl = fbm6(p * 3.15 + 2.35 * r) * 0.65 + 0.5;',
+          '  float swirlClamped = clamp(swirl, 0.0, 1.0);',
+          '',
+          '  // Fine anisotropic wispy cloud filaments curving with the atmospheric flow',
+          '  vec3 fp = vec3(',
+          '    (p.x + r.x * 0.58) * 3.9,',
+          '    (p.y + q.y * 0.72 + r.y * 0.56) * 7.6,',
+          '    (p.z + r.z * 0.48) * 3.9',
+          '  );',
+          '  float filament = clamp(fbm6(fp) * 0.72 + 0.5, 0.0, 1.0);',
+          '  float bandWave = sin(p.y * 6.8 + q.y * 3.1 + r.y * 2.6) * 0.5 + 0.5;',
+          '',
+          '  // Sweeping luminous pearl-white & pale-blush cloud veil (lower-left / equatorial)',
+          '  float veilAxis = p.y - 0.36 * p.x + q.y * 0.46 + r.y * 0.28;',
+          '  float veilZone = smoothstep(0.04, 0.74, veilAxis);',
+          '  float veilRibbon = veilZone * smoothstep(0.20, 0.78, filament * 0.68 + bandWave * 0.32);',
+          '',
+          '  // Secondary fine-scale marbled patches (Ref 1: organic painterly surface depth)',
+          '  float patchMacro = clamp(fbm6(p * 2.85 + 0.52 * q + vec3(7.1, -3.4, 2.2)) * 0.68 + 0.5, 0.0, 1.0);',
+          '  float patchFine = clamp(fbm6(p * 8.6 + 0.42 * r + vec3(-4.2, 6.7, 1.9)) * 0.75 + 0.5, 0.0, 1.0);',
+          '  float patchRidge = clamp(ridged5(p * 5.2 + 0.68 * q + vec3(2.5, 4.1, -5.3)), 0.0, 1.0);',
+          '',
+          '  // High-contrast tonal field between dark plum troughs and bright pink crests',
+          '  float cloudField = clamp(swirlClamped * 0.46 + filament * 0.30 + bandWave * 0.24, 0.0, 1.0);',
+          '  float tone = clamp(cloudField * 0.68 + patchMacro * 0.22 + patchFine * 0.14 - 0.04, 0.0, 1.0);',
+          '  tone = smoothstep(0.08, 0.94, tone);',
+          '',
+          '  vec3 cPlum     = vec3(0.22, 0.03, 0.22);',
+          '  vec3 cMagenta  = vec3(0.68, 0.08, 0.44);',
+          '  vec3 cHotPink  = vec3(0.96, 0.25, 0.58);',
+          '  vec3 cPastel   = vec3(0.99, 0.64, 0.82);',
+          '  vec3 cPearl    = vec3(1.00, 0.94, 0.97);',
+          '  vec3 cCrimson  = vec3(0.84, 0.12, 0.32);',
+          '  vec3 cPeach    = vec3(1.00, 0.74, 0.52);',
+          '  vec3 cPeriwink = vec3(0.56, 0.66, 0.98);',
+          '  vec3 cLavender = vec3(0.76, 0.64, 0.98);',
+          '',
+          '  vec3 col = mix(cPlum, cMagenta, smoothstep(0.00, 0.26, tone));',
+          '  col = mix(col, cHotPink, smoothstep(0.24, 0.52, tone));',
+          '  col = mix(col, cPastel,  smoothstep(0.50, 0.76, tone));',
+          '  col = mix(col, cPearl,   smoothstep(0.74, 0.98, tone));',
+          '',
+          '  // Deepen swirling dark magenta/plum troughs for crisp fluid depth',
+          '  float trough = smoothstep(0.46, 0.12, swirlClamped) * smoothstep(0.55, 0.18, patchFine);',
+          '  col = mix(col, cPlum, trough * 0.46);',
+          '',
+          '  // Organic crimson-rose marbled patches',
+          '  float crimsonMask = smoothstep(0.44, 0.78, patchMacro) * smoothstep(0.62, 0.24, veilZone) * (0.45 + 0.55 * patchFine);',
+          '  col = mix(col, cCrimson, crimsonMask * 0.38);',
+          '',
+          '  // Warm peach / golden-coral accents inside sunlit-feeling cloud swirls',
+          '  float peachNoise = clamp(fbm6(p * 3.2 + 0.45 * r + vec3(-6.1, 2.3, 4.7)) * 0.70 + 0.5, 0.0, 1.0);',
+          '  float peachMask = smoothstep(0.48, 0.82, peachNoise) * smoothstep(0.32, 0.78, filament) * 0.36;',
+          '  col = mix(col, cPeach, peachMask);',
+          '',
+          '  // Cool periwinkle-blue & iridescent lavender in eddies, ridges & fold transitions',
+          '  float foldEdge = veilZone * (1.0 - veilZone) * 4.0;',
+          '  float lavNoise = clamp(fbm6(p * 3.8 + 0.65 * r + vec3(4.3, -5.8, 1.2)) * 0.72 + 0.5, 0.0, 1.0);',
+          '  float lavMask = (foldEdge * 0.62 + smoothstep(0.54, 0.88, patchRidge) * 0.48) * smoothstep(0.44, 0.84, lavNoise);',
+          '  col = mix(col, cLavender, clamp(lavMask * 0.42, 0.0, 0.44));',
+          '  float periMask = smoothstep(0.62, 0.90, patchRidge) * smoothstep(0.52, 0.86, lavNoise) * (1.0 - veilRibbon * 0.55);',
+          '  col = mix(col, cPeriwink, clamp(periMask * 0.38, 0.0, 0.38));',
+          '',
+          '  // Crisp swirling pearl-white & pale-blush cloud ribbons sweeping over the globe',
+          '  float crispRibbon = veilRibbon * smoothstep(0.28, 0.88, filament * 0.75 + bandWave * 0.25);',
+          '  col = mix(col, cPearl, clamp(crispRibbon * 0.84 + smoothstep(0.76, 0.96, filament) * 0.34, 0.0, 0.90));',
+          '',
+          '  // Fine crisp micro-contrast variation from mottled patches',
+          '  float micro = 0.88 + 0.22 * (patchFine * 0.65 + patchRidge * 0.35);',
+          '  col = clamp(col * micro, 0.0, 1.0);',
+          '',
+          '  // Encode normalized height in alpha for Pass 2 micro-bump normal shading',
+          '  float height = clamp(cloudField * 0.52 + patchMacro * 0.20 + patchFine * 0.14 + crispRibbon * 0.26, 0.0, 1.0);',
+          '  gl_FragColor = vec4(col, height);',
+          '}'
+        ].join('\n');
+
+        const fsShade = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          'uniform sampler2D uAlbedo;',
+          'uniform vec2 uLightDir;',
+          'uniform float uTexel;',
+          '',
+          'float hash12(vec2 p) {',
+          '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+          '  p3 += dot(p3, p3.yzx + 33.33);',
+          '  return fract((p3.x + p3.y) * p3.z);',
+          '}',
+          '',
+          'float softLightChannel(float base, float blend) {',
+          '  return (blend < 0.5)',
+          '    ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend))',
+          '    : (sqrt(max(0.0, base)) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  float dist = sqrt(r2);',
+          '  float alpha = smoothstep(1.0, 0.992, dist);',
+          '  if (alpha <= 0.001) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec4 data = texture2D(uAlbedo, vUv);',
+          '  vec3 albedo = data.rgb;',
+          '',
+          '  // Finite-difference micro-bump normal perturbation from cloud height map',
+          '  float hL = texture2D(uAlbedo, vUv + vec2(-uTexel, 0.0)).a;',
+          '  float hR = texture2D(uAlbedo, vUv + vec2( uTexel, 0.0)).a;',
+          '  float hD = texture2D(uAlbedo, vUv + vec2(0.0, -uTexel)).a;',
+          '  float hU = texture2D(uAlbedo, vUv + vec2(0.0,  uTexel)).a;',
+          '  float dHdx = clamp((hR - hL) * 1.15, -0.22, 0.22);',
+          '  float dHdy = clamp((hD - hU) * 1.15, -0.22, 0.22);',
+          '  vec3 N = normalize(vec3(nx - dHdx, ny - dHdy, nz));',
+          '  vec3 Ngeom = vec3(nx, ny, nz);',
+          '',
+          '  // Directional sun shading relative to central sun (Canvas Y-down matches ny)',
+          '  vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 0.56));',
+          '  vec3 V = vec3(0.0, 0.0, 1.0);',
+          '  float ndl = dot(N, L);',
+          '  float ndlGeom = dot(Ngeom, L);',
+          '  float lit = smoothstep(-0.32, 0.88, ndl * 0.72 + ndlGeom * 0.28);',
+          '  float terminator = smoothstep(-0.55, 0.42, ndlGeom);',
+          '',
+          '  // Deep velvety dark plum / charcoal shadow on the unlit far side',
+          '  vec3 shadowTint = vec3(0.07, 0.015, 0.06);',
+          '  vec3 sunTint = vec3(1.06, 1.00, 1.03);',
+          '  vec3 litColor = mix(shadowTint + albedo * 0.14, albedo * sunTint, lit);',
+          '  litColor *= (0.42 + 0.62 * terminator);',
+          '',
+          '  // Subtle satin sheen on the sunlit dome (tasteful, not glossy)',
+          '  vec3 H = normalize(L + V);',
+          '  float spec = pow(max(dot(N, H), 0.0), 18.0) * smoothstep(0.05, 0.75, ndlGeom);',
+          '  litColor += vec3(1.00, 0.88, 0.94) * spec * 0.14;',
+          '',
+          '  // Delicate luminous pink-white Fresnel rim highlight + faint dark-limb bounce',
+          '  float fresnel = pow(clamp(1.0 - nz, 0.0, 1.0), 3.2);',
+          '  float sunRimMask = 0.24 + 0.76 * smoothstep(-0.35, 0.75, ndlGeom);',
+          '  litColor += vec3(1.00, 0.84, 0.93) * fresnel * sunRimMask * 0.52;',
+          '  litColor += vec3(0.68, 0.28, 0.52) * fresnel * (1.0 - sunRimMask) * 0.18;',
+          '',
+          '  // Subtle fine film-grain blended via soft-light to keep tactile matte cohesion',
+          '  float g = 0.5 + (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + vec2(37.1, 17.3)) - 1.0) * 0.5;',
+          '  vec3 grained = vec3(',
+          '    softLightChannel(clamp(litColor.r, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.g, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.b, 0.0, 1.0), g)',
+          '  );',
+          '  vec3 finalCol = clamp(mix(litColor, grained, 0.085), 0.0, 1.0);',
+          '',
+          '  // Premultiplied alpha output for crisp anti-aliased compositing onto Canvas 2D',
+          '  gl_FragColor = vec4(finalCol * alpha, alpha);',
+          '}'
+        ].join('\n');
+
+        const albedoProg = createProgram(vsSource, fsAlbedo);
+        const shadeProg = createProgram(vsSource, fsShade);
+        if (!albedoProg || !shadeProg) return null;
+
+        // Fullscreen quad vertex buffer
+        const quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+
+        // Create NPOT-safe RGBA albedo + height texture & FBO (CLAMP_TO_EDGE + LINEAR)
+        const albedoTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, albedoTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, albedoTex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          console.error('Planet of Love FBO incomplete');
+          return null;
+        }
+
+        // Pass 1: Render procedural 6-octave domain-warped albedo + height ONCE
+        gl.viewport(0, 0, size, size);
+        gl.disable(gl.BLEND);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(albedoProg);
+        const aPos1 = gl.getAttribLocation(albedoProg, 'aPos');
+        gl.enableVertexAttribArray(aPos1);
+        gl.vertexAttribPointer(aPos1, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // Prepare Pass 2 (onscreen to offscreen glCanvas)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(shadeProg);
+        const aPos2 = gl.getAttribLocation(shadeProg, 'aPos');
+        gl.enableVertexAttribArray(aPos2);
+        gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
+
+        const uAlbedo = gl.getUniformLocation(shadeProg, 'uAlbedo');
+        const uLightDir = gl.getUniformLocation(shadeProg, 'uLightDir');
+        const uTexel = gl.getUniformLocation(shadeProg, 'uTexel');
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, albedoTex);
+        gl.uniform1i(uAlbedo, 0);
+        gl.uniform1f(uTexel, 1.0 / size);
+
+        let lastUx = NaN;
+        let lastUy = NaN;
+
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) {
+            return;
+          }
+          lastUx = ux;
+          lastUy = uy;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, size, size);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.useProgram(shadeProg);
+          gl.uniform2f(uLightDir, ux, uy);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        // Pre-warm with default hero light direction
+        render(-0.68, -0.73);
+
+        return { canvas: glCanvas, render };
+      }
+
+      // Canvas 2D fallback (512x512 domain-warped 3D ImageData + per-pixel lighting)
+      function createPlanetOfLoveFallback(size) {
+        const rand = mulberry32(20260214);
+        const perm = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const t = p[i]; p[i] = p[j]; p[j] = t;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+        function hash(ix, iy, iz) {
+          return perm[(perm[(perm[ix & 255] + (iy & 255)) & 255] + (iz & 255)) & 255] * 0.00392156862745098;
+        }
+
+        function noise(x, y, z) {
+          const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+          const fx = x - ix, fy = y - iy, fz = z - iz;
+          const u = fx * fx * (3 - 2 * fx);
+          const v = fy * fy * (3 - 2 * fy);
+          const w = fz * fz * (3 - 2 * fz);
+          const n000 = hash(ix, iy, iz), n100 = hash(ix + 1, iy, iz);
+          const n010 = hash(ix, iy + 1, iz), n110 = hash(ix + 1, iy + 1, iz);
+          const n001 = hash(ix, iy, iz + 1), n101 = hash(ix + 1, iy, iz + 1);
+          const n011 = hash(ix, iy + 1, iz + 1), n111 = hash(ix + 1, iy + 1, iz + 1);
+          const nx00 = n000 + (n100 - n000) * u, nx10 = n010 + (n110 - n010) * u;
+          const nx01 = n001 + (n101 - n001) * u, nx11 = n011 + (n111 - n011) * u;
+          const nxy0 = nx00 + (nx10 - nx00) * v, nxy1 = nx01 + (nx11 - nx01) * v;
+          return nxy0 + (nxy1 - nxy0) * w;
+        }
+
+        function fbm5(x, y, z) {
+          let sum = 0, amp = 0.5, norm = 0, f = 1;
+          for (let i = 0; i < 5; i++) {
+            sum += amp * noise(x * f + i * 1.7, y * f - i * 1.2, z * f + i * 0.9);
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.06;
+          }
+          return sum / norm;
+        }
+
+        function smoothstep(e0, e1, x) {
+          const t = clamp((x - e0) / (e1 - e0), 0, 1);
+          return t * t * (3 - 2 * t);
+        }
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = size;
+        outCanvas.height = size;
+        const octx = outCanvas.getContext('2d');
+        const outImg = octx.createImageData(size, size);
+        const outData = outImg.data;
+
+        const count = size * size;
+        const albR = new Float32Array(count);
+        const albG = new Float32Array(count);
+        const albB = new Float32Array(count);
+        const albA = new Float32Array(count);
+        const grainArr = new Float32Array(count);
+        const gRand = mulberry32(991732);
+
+        const half = size * 0.5;
+        const invR = 1 / (half - 1.5);
+        const cXY = Math.cos(-0.46), sXY = Math.sin(-0.46);
+        const cYZ = Math.cos(0.26), sYZ = Math.sin(0.26);
+
+        for (let py = 0; py < size; py++) {
+          const ny = (py + 0.5 - half) * invR;
+          for (let px = 0; px < size; px++) {
+            const nx = (px + 0.5 - half) * invR;
+            const r2 = nx * nx + ny * ny;
+            const idx = py * size + px;
+            if (r2 > 1.02) continue;
+            const dist = Math.sqrt(r2);
+            const alpha = clamp((1.0 - dist) * (half - 1.5) / 1.5 + 0.5, 0, 1);
+            if (alpha <= 0) continue;
+            const nz = Math.sqrt(Math.max(0, 1 - r2));
+            const x1 = nx * cXY - ny * sXY, y1 = nx * sXY + ny * cXY;
+            const sx = x1, sy = y1 * cYZ - nz * sYZ, sz = y1 * sYZ + nz * cYZ;
+
+            const qx = (fbm5(sx * 1.6, sy * 1.6, sz * 1.6) - 0.5) * 2;
+            const qy = (fbm5(sx * 1.6 + 5.2, sy * 1.6 + 1.3, sz * 1.6 + 2.8) - 0.5) * 2;
+            const rx = (fbm5(sx * 2.7 + qx * 1.3, sy * 2.7 + qy * 1.3, sz * 2.7 + 3.4) - 0.5) * 2;
+            const ry = (fbm5(sx * 2.7 - qy * 1.2 + 8.3, sy * 2.7 + qx * 1.2 + 2.8, sz * 2.7 - 4.1) - 0.5) * 2;
+            const swirl = fbm5(sx * 3.1 + rx * 1.4, sy * 3.1 + ry * 1.4, sz * 3.1 + 1.1);
+            const fil = fbm5((sx + rx * 0.5) * 3.8, (sy + qy * 0.65 + ry * 0.45) * 7.2, sz * 3.8);
+            const patch = fbm5(sx * 2.9 + 7.1, sy * 2.9 - 3.4, sz * 2.9 + 2.2);
+            const veil = smoothstep(0.04, 0.74, sy - 0.36 * sx + qy * 0.46) * smoothstep(0.25, 0.78, fil);
+            const tone = smoothstep(0.18, 0.85, swirl * 0.5 + fil * 0.3 + patch * 0.25);
+
+            let cr = 0.22 + (0.96 - 0.22) * tone;
+            let cg = 0.03 + (0.25 - 0.03) * tone;
+            let cb = 0.22 + (0.58 - 0.22) * tone;
+            if (tone > 0.55) {
+              const t = smoothstep(0.55, 1.0, tone);
+              cr += (1.0 - cr) * t;
+              cg += (0.92 - cg) * t;
+              cb += (0.96 - cb) * t;
+            }
+            cr += (1.0 - cr) * veil * 0.78;
+            cg += (0.94 - cg) * veil * 0.78;
+            cb += (0.97 - cb) * veil * 0.78;
+
+            albR[idx] = cr;
+            albG[idx] = cg;
+            albB[idx] = cb;
+            albA[idx] = alpha;
+            grainArr[idx] = (gRand() + gRand() - 1.0) * 0.03;
+          }
+        }
+
+        let lastUx = NaN, lastUy = NaN;
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) return;
+          lastUx = ux; lastUy = uy;
+          const lz = 0.56;
+          const lLen = Math.hypot(ux, uy, lz) || 1;
+          const lx = ux / lLen, ly = uy / lLen, lnZ = lz / lLen;
+
+          for (let py = 0; py < size; py++) {
+            const ny = (py + 0.5 - half) * invR;
+            for (let px = 0; px < size; px++) {
+              const idx = py * size + px;
+              const o = idx * 4;
+              const alpha = albA[idx];
+              if (alpha <= 0) {
+                outData[o + 3] = 0;
+                continue;
+              }
+              const nx = (px + 0.5 - half) * invR;
+              const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
+              const ndl = nx * lx + ny * ly + nz * lnZ;
+              const lit = smoothstep(-0.32, 0.88, ndl);
+              const fres = Math.pow(clamp(1 - nz, 0, 1), 3.2) * (0.24 + 0.76 * smoothstep(-0.35, 0.75, ndl));
+              const g = grainArr[idx];
+              const cr = clamp((0.07 + albR[idx] * 0.14) * (1 - lit) + albR[idx] * lit + fres * 0.50 + g, 0, 1);
+              const cg = clamp((0.015 + albG[idx] * 0.14) * (1 - lit) + albG[idx] * lit + fres * 0.42 + g, 0, 1);
+              const cb = clamp((0.06 + albB[idx] * 0.14) * (1 - lit) + albB[idx] * lit + fres * 0.46 + g, 0, 1);
+              outData[o] = Math.round(cr * 255);
+              outData[o + 1] = Math.round(cg * 255);
+              outData[o + 2] = Math.round(cb * 255);
+              outData[o + 3] = Math.round(alpha * 255);
+            }
+          }
+          octx.putImageData(outImg, 0, 0);
+        }
+
+        render(-0.68, -0.73);
+        return { canvas: outCanvas, render };
+      }
+
+      function createPlanetOfLoveRenderer(size) {
+        try {
+          const webgl = createPlanetOfLoveWebGL(size);
+          if (webgl) return webgl;
+        } catch (err) {
+          console.warn('WebGL unavailable for Planet of Love, using Canvas fallback:', err);
+        }
+        return createPlanetOfLoveFallback(512);
+      }
+
+      for (let i = 0; i < planets.length; i++) {
+        if (planets[i].textureType === 'planet-of-love') {
+          planets[i].customRenderer = createPlanetOfLoveRenderer(PLANET_TEX_SIZE);
+        }
+      }
 
       // ------------------------------------------------------------------
       // Layout, Background Cache & DPR Setup
@@ -1161,9 +1746,10 @@
 
           if (p.colorMix > 0.01) {
             const m = p.colorMix;
-            const cr = Math.round(lerp(255, 176, m));
-            const cg = Math.round(lerp(255, 214, m));
-            const cb = Math.round(lerp(255, 174, m));
+            const tint = p.palette.orbitTint || [176, 214, 174];
+            const cr = Math.round(lerp(255, tint[0], m));
+            const cg = Math.round(lerp(255, tint[1], m));
+            const cb = Math.round(lerp(255, tint[2], m));
             ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${(alpha + 0.04 * m).toFixed(3)})`;
           } else {
             ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
@@ -1259,78 +1845,138 @@
           uy /= len;
         }
 
-        // Interpolate monochrome <-> unlocked granular green palette by colorMix
         const distNorm = clamp((p.orbit - 0.24) / 0.76, 0, 1);
         const mHi = 220 - distNorm * 38;
         const mMid = 118 - distNorm * 28;
         const pal = p.palette;
-
-        const hiR = Math.round(lerp(mHi, pal.hi[0], m));
-        const hiG = Math.round(lerp(mHi, pal.hi[1], m));
-        const hiB = Math.round(lerp(mHi, pal.hi[2], m));
-
-        const midR = Math.round(lerp(mMid, pal.mid[0], m));
-        const midG = Math.round(lerp(mMid, pal.mid[1], m));
-        const midB = Math.round(lerp(mMid, pal.mid[2], m));
-
-        const dkR = Math.round(lerp(30, pal.dark[0], m));
-        const dkG = Math.round(lerp(30, pal.dark[1], m));
-        const dkB = Math.round(lerp(30, pal.dark[2], m));
-
-        const dpR = Math.round(lerp(7, pal.deep[0], m));
-        const dpG = Math.round(lerp(7, pal.deep[1], m));
-        const dpB = Math.round(lerp(7, pal.deep[2], m));
 
         ctx.save();
         ctx.globalAlpha = alpha;
 
         // Subtle atmospheric halo (grows gently as the planet becomes the hero sphere)
         if (m > 0.01) {
-          const haloScale = isHero ? lerp(1.85, 2.28, transProgress) : 1.85;
-          const haloAlpha = (isHero ? lerp(0.30, 0.42, transProgress) : 0.30) * m;
-          const haloR = r * haloScale;
-          const halo = ctx.createRadialGradient(p.wx, p.wy, r * 0.38, p.wx, p.wy, haloR);
-          halo.addColorStop(0.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${haloAlpha.toFixed(3)})`);
-          halo.addColorStop(0.55, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${(haloAlpha * 0.32).toFixed(3)})`);
-          halo.addColorStop(1.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, 0)`);
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(p.wx, p.wy, haloR, 0, Math.PI * 2);
-          ctx.fill();
+          if (pal.glowInner) {
+            const heroT = isHero ? transProgress : 0;
+            const haloScale = lerp(2.05, 2.45, heroT);
+            const haloAlpha = lerp(0.28, 0.36, heroT) * m;
+            const haloX = p.wx + ux * r * 0.10;
+            const haloY = p.wy + uy * r * 0.10;
+            const haloR = r * haloScale;
+            const halo = ctx.createRadialGradient(haloX, haloY, r * 0.42, haloX, haloY, haloR);
+            halo.addColorStop(0.0, `rgba(${pal.glowInner[0]}, ${pal.glowInner[1]}, ${pal.glowInner[2]}, ${haloAlpha.toFixed(3)})`);
+            halo.addColorStop(0.36, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${(haloAlpha * 0.56).toFixed(3)})`);
+            halo.addColorStop(0.68, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${(haloAlpha * 0.18).toFixed(3)})`);
+            halo.addColorStop(1.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, 0)`);
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(haloX, haloY, haloR, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const haloScale = isHero ? lerp(1.85, 2.28, transProgress) : 1.85;
+            const haloAlpha = (isHero ? lerp(0.30, 0.42, transProgress) : 0.30) * m;
+            const haloR = r * haloScale;
+            const halo = ctx.createRadialGradient(p.wx, p.wy, r * 0.38, p.wx, p.wy, haloR);
+            halo.addColorStop(0.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${haloAlpha.toFixed(3)})`);
+            halo.addColorStop(0.55, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, ${(haloAlpha * 0.32).toFixed(3)})`);
+            halo.addColorStop(1.0, `rgba(${pal.glow[0]}, ${pal.glow[1]}, ${pal.glow[2]}, 0)`);
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(p.wx, p.wy, haloR, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
-        // Clipped sphere shading
-        ctx.beginPath();
-        ctx.arc(p.wx, p.wy, r, 0, Math.PI * 2);
-        ctx.clip();
+        if (p.customRenderer) {
+          // Draw exact plain monochrome sphere while locked or crossfading
+          if (m < 0.999) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(p.wx, p.wy, r, 0, Math.PI * 2);
+            ctx.clip();
 
-        const fx = p.wx + ux * r * 0.46;
-        const fy = p.wy + uy * r * 0.46;
-        const gx = p.wx - ux * r * 0.12;
-        const gy = p.wy - uy * r * 0.12;
-        const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.20);
-        grad.addColorStop(0.0, `rgb(${hiR}, ${hiG}, ${hiB})`);
-        grad.addColorStop(0.42, `rgb(${midR}, ${midG}, ${midB})`);
-        grad.addColorStop(0.76, `rgb(${dkR}, ${dkG}, ${dkB})`);
-        grad.addColorStop(1.0, `rgb(${dpR}, ${dpG}, ${dpB})`);
+            const fx = p.wx + ux * r * 0.46;
+            const fy = p.wy + uy * r * 0.46;
+            const gx = p.wx - ux * r * 0.12;
+            const gy = p.wy - uy * r * 0.12;
+            const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.20);
+            grad.addColorStop(0.0, `rgb(${Math.round(mHi)}, ${Math.round(mHi)}, ${Math.round(mHi)})`);
+            grad.addColorStop(0.42, `rgb(${Math.round(mMid)}, ${Math.round(mMid)}, ${Math.round(mMid)})`);
+            grad.addColorStop(0.76, 'rgb(30, 30, 30)');
+            grad.addColorStop(1.0, 'rgb(7, 7, 7)');
 
-        ctx.fillStyle = grad;
-        ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
 
-        // Delicate sun-facing crescent rim glow
-        const rimR = Math.round(lerp(240, pal.rim[0], m));
-        const rimG = Math.round(lerp(240, pal.rim[1], m));
-        const rimB = Math.round(lerp(240, pal.rim[2], m));
-        const rimA = lerp(0.18, 0.28, m);
+            const rimX = p.wx + ux * r * 0.90;
+            const rimY = p.wy + uy * r * 0.90;
+            const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.76);
+            rimGrad.addColorStop(0.0, 'rgba(240, 240, 240, 0.180)');
+            rimGrad.addColorStop(0.55, 'rgba(240, 240, 240, 0.061)');
+            rimGrad.addColorStop(1.0, 'rgba(240, 240, 240, 0)');
+            ctx.fillStyle = rimGrad;
+            ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
+            ctx.restore();
+          }
 
-        const rimX = p.wx + ux * r * 0.90;
-        const rimY = p.wy + uy * r * 0.90;
-        const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.76);
-        rimGrad.addColorStop(0.0, `rgba(${rimR}, ${rimG}, ${rimB}, ${rimA.toFixed(3)})`);
-        rimGrad.addColorStop(0.55, `rgba(${rimR}, ${rimG}, ${rimB}, ${(rimA * 0.34).toFixed(3)})`);
-        rimGrad.addColorStop(1.0, `rgba(${rimR}, ${rimG}, ${rimB}, 0)`);
-        ctx.fillStyle = rimGrad;
-        ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
+          // Crossfade in the WebGL 3D shader-rendered Planet of Love sphere
+          if (m > 0.002) {
+            p.customRenderer.render(ux, uy);
+            ctx.save();
+            ctx.globalAlpha = alpha * m;
+            ctx.drawImage(p.customRenderer.canvas, p.wx - r, p.wy - r, r * 2, r * 2);
+            ctx.restore();
+          }
+        } else {
+          // Interpolate monochrome <-> unlocked palette by colorMix (Planets 2-10 untouched)
+          const hiR = Math.round(lerp(mHi, pal.hi[0], m));
+          const hiG = Math.round(lerp(mHi, pal.hi[1], m));
+          const hiB = Math.round(lerp(mHi, pal.hi[2], m));
+
+          const midR = Math.round(lerp(mMid, pal.mid[0], m));
+          const midG = Math.round(lerp(mMid, pal.mid[1], m));
+          const midB = Math.round(lerp(mMid, pal.mid[2], m));
+
+          const dkR = Math.round(lerp(30, pal.dark[0], m));
+          const dkG = Math.round(lerp(30, pal.dark[1], m));
+          const dkB = Math.round(lerp(30, pal.dark[2], m));
+
+          const dpR = Math.round(lerp(7, pal.deep[0], m));
+          const dpG = Math.round(lerp(7, pal.deep[1], m));
+          const dpB = Math.round(lerp(7, pal.deep[2], m));
+
+          // Clipped sphere shading
+          ctx.beginPath();
+          ctx.arc(p.wx, p.wy, r, 0, Math.PI * 2);
+          ctx.clip();
+
+          const fx = p.wx + ux * r * 0.46;
+          const fy = p.wy + uy * r * 0.46;
+          const gx = p.wx - ux * r * 0.12;
+          const gy = p.wy - uy * r * 0.12;
+          const grad = ctx.createRadialGradient(fx, fy, r * 0.04, gx, gy, r * 1.20);
+          grad.addColorStop(0.0, `rgb(${hiR}, ${hiG}, ${hiB})`);
+          grad.addColorStop(0.42, `rgb(${midR}, ${midG}, ${midB})`);
+          grad.addColorStop(0.76, `rgb(${dkR}, ${dkG}, ${dkB})`);
+          grad.addColorStop(1.0, `rgb(${dpR}, ${dpG}, ${dpB})`);
+
+          ctx.fillStyle = grad;
+          ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
+
+          // Delicate sun-facing crescent rim glow
+          const rimR = Math.round(lerp(240, pal.rim[0], m));
+          const rimG = Math.round(lerp(240, pal.rim[1], m));
+          const rimB = Math.round(lerp(240, pal.rim[2], m));
+          const rimA = lerp(0.18, 0.28, m);
+
+          const rimX = p.wx + ux * r * 0.90;
+          const rimY = p.wy + uy * r * 0.90;
+          const rimGrad = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, r * 0.76);
+          rimGrad.addColorStop(0.0, `rgba(${rimR}, ${rimG}, ${rimB}, ${rimA.toFixed(3)})`);
+          rimGrad.addColorStop(0.55, `rgba(${rimR}, ${rimG}, ${rimB}, ${(rimA * 0.34).toFixed(3)})`);
+          rimGrad.addColorStop(1.0, `rgba(${rimR}, ${rimG}, ${rimB}, 0)`);
+          ctx.fillStyle = rimGrad;
+          ctx.fillRect(p.wx - r - 1, p.wy - r - 1, r * 2 + 2, r * 2 + 2);
+        }
 
         ctx.restore();
       }
@@ -1376,7 +2022,7 @@
             camY = sy - cy - activePlanet.wy * curZoom;
 
             if (activePlanet.wasNewOnOpen) {
-              activePlanet.colorMix = easeOutCubic(clamp((transProgress - 0.10) / 0.68, 0, 1));
+              activePlanet.colorMix = easeInOutCubic(clamp((transProgress - 0.10) / 0.68, 0, 1));
             }
           }
 
