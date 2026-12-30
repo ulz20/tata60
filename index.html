@@ -628,6 +628,50 @@
         orbitTint: [112, 178, 226]   // subtle cool cyan-periwinkle orbit tint
       };
 
+      const FAMILY_PLANET_PALETTE = {
+        hi: [246, 204, 162],         // sunlit sandy peach / muted apricot dust
+        mid: [198, 96, 54],          // warm terracotta / rust orange
+        dark: [82, 34, 20],          // deep volcanic umber / dark mahogany
+        deep: [22, 10, 7],           // deep espresso-charcoal shadow
+        rim: [248, 192, 146],        // dusty peach-amber atmospheric limb haze
+        glow: [196, 86, 42],         // soft warm rust-amber / burnt-orange outer halo
+        glowInner: [232, 134, 78],   // warm terracotta inner aura
+        orbitTint: [218, 132, 92]    // subtle warm terracotta orbit tint when unlocked
+      };
+
+      const PLANET_OF_RANDOMNESS_PALETTE = {
+        hi: [183, 247, 72],          // electric lime / glowing yellow-green (#b7f748)
+        mid: [87, 184, 49],          // bright chartreuse / mossy emerald (#57b831)
+        dark: [12, 61, 28],          // dark forest emerald (#0c3d1c)
+        deep: [5, 29, 14],           // abyssal pine shadow (#051d0e)
+        rim: [216, 255, 112],        // luminous yellow-green Fresnel rim (#d8ff70)
+        glow: [72, 176, 44],         // soft atmospheric lime-emerald outer halo
+        glowInner: [183, 247, 72],   // luminous electric-lime inner sunlit aura
+        orbitTint: [136, 214, 92]    // subtle lime-emerald orbit tint when unlocked
+      };
+
+      const PLANET_OF_TRAVEL_PALETTE = {
+        hi: [233, 242, 248],         // chalk-white ice and cloud highlights (#e9f2f8)
+        mid: [30, 150, 181],         // cerulean continental shelf sea (#1e96b5)
+        dark: [14, 67, 138],         // deep cobalt ocean (#0e438a)
+        deep: [7, 29, 69],           // abyssal navy shadow (#071d45)
+        rim: [138, 214, 255],        // luminous sky-blue / pale cerulean atmospheric limb
+        glow: [78, 168, 232],        // soft sky-blue outer halo
+        glowInner: [146, 216, 255],  // soft cerulean inner aura
+        orbitTint: [124, 188, 232]   // subtle sky-blue orbit tint when unlocked
+      };
+
+      const PLANET_OF_YOUTH_PALETTE = {
+        hi: [248, 232, 255],         // iridescent pearl-lavender highlight
+        mid: [112, 174, 255],        // dreamy periwinkle / cornflower blue
+        dark: [74, 56, 152],         // translucent indigo-violet shadow
+        deep: [26, 20, 62],          // deep cosmic indigo
+        rim: [255, 186, 224],        // pastel rose-lavender rim
+        glow: [152, 126, 242],       // understated blue-lavender ambient outer glow
+        glowInner: [236, 158, 214],  // soft rose-lavender inner aura
+        orbitTint: [176, 158, 242]   // subtle iridescent lavender-blue orbit tint when unlocked
+      };
+
       const PLACEHOLDER_PHOTOS = [
         './fotke_cropped/img-261220174808-001_1.jpg',
         './fotke_cropped/img-261220174808-001_2.jpg',
@@ -685,31 +729,35 @@
         },
         {
           orbit: 0.742, radius: 0.032, period: 119, angle: 0.94,
-          title: 'PLANET 07',
+          title: 'Family Planet',
           caption: 'Traces of laughter and quiet evenings. Placeholder text for this memory.',
           photos: PLACEHOLDER_PHOTOS,
-          palette: PLACEHOLDER_GREEN_PALETTE
+          palette: FAMILY_PLANET_PALETTE,
+          textureType: 'family-planet'
         },
         {
           orbit: 0.828, radius: 0.052, period: 136, angle: 2.24,
-          title: 'PLANET 08',
+          title: 'Planet of Randomness',
           caption: 'Light gathered from further out. Ready for your custom message and colors.',
           photos: PLACEHOLDER_PHOTOS,
-          palette: PLACEHOLDER_GREEN_PALETTE
+          palette: PLANET_OF_RANDOMNESS_PALETTE,
+          textureType: 'planet-of-randomness'
         },
         {
           orbit: 0.914, radius: 0.027, period: 153, angle: 4.98,
-          title: 'PLANET 09',
+          title: 'Planet of Travel',
           caption: 'Small fragments preserved carefully. Placeholder caption for planet nine.',
           photos: PLACEHOLDER_PHOTOS,
-          palette: PLACEHOLDER_GREEN_PALETTE
+          palette: PLANET_OF_TRAVEL_PALETTE,
+          textureType: 'planet-of-travel'
         },
         {
           orbit: 1.000, radius: 0.041, period: 170, angle: 3.12,
-          title: 'PLANET 10',
+          title: 'Planet of Youth',
           caption: 'The outermost orbit, kept for last. Scroll down to view the final frames.',
           photos: PLACEHOLDER_PHOTOS,
-          palette: PLACEHOLDER_GREEN_PALETTE
+          palette: PLANET_OF_YOUTH_PALETTE,
+          textureType: 'planet-of-youth'
         }
       ];
 
@@ -3984,6 +4032,2809 @@
         return createPlanetOfBeautyFallback(512);
       }
 
+      // ------------------------------------------------------------------
+      // Dedicated WebGL 1.0 2-Pass Shader Renderer — Family Planet (Mars)
+      // Richly detailed red desert world with domain-warped ochre plateaus,
+      // Syrtis Major / Acidalia-style dark volcanic basalt plains, organic
+      // branching Valles Marineris rift canyon, weathered impact craters,
+      // subtle shield-volcano domes, jagged noise-eroded polar ice caps,
+      // normal-perturbed 3D lighting, dusty peach-amber limb haze & grain.
+      // ------------------------------------------------------------------
+      function createFamilyPlanetWebGL(size) {
+        const fsAlbedo = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          '',
+          'vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }',
+          'vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }',
+          '',
+          'float snoise(vec3 v) {',
+          '  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);',
+          '  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);',
+          '  vec3 i = floor(v + dot(v, C.yyy));',
+          '  vec3 x0 = v - i + dot(i, C.xxx);',
+          '  vec3 g = step(x0.yzx, x0.xyz);',
+          '  vec3 l = 1.0 - g;',
+          '  vec3 i1 = min(g.xyz, l.zxy);',
+          '  vec3 i2 = max(g.xyz, l.zxy);',
+          '  vec3 x1 = x0 - i1 + C.xxx;',
+          '  vec3 x2 = x0 - i2 + C.yyy;',
+          '  vec3 x3 = x0 - D.yyy;',
+          '  i = mod289(i);',
+          '  vec4 p = permute(permute(permute(',
+          '    i.z + vec4(0.0, i1.z, i2.z, 1.0))',
+          '    + i.y + vec4(0.0, i1.y, i2.y, 1.0))',
+          '    + i.x + vec4(0.0, i1.x, i2.x, 1.0));',
+          '  float n_ = 0.142857142857;',
+          '  vec3 ns = n_ * D.wyz - D.xzx;',
+          '  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);',
+          '  vec4 x_ = floor(j * ns.z);',
+          '  vec4 y_ = floor(j - 7.0 * x_);',
+          '  vec4 x = x_ * ns.x + ns.yyyy;',
+          '  vec4 y = y_ * ns.x + ns.yyyy;',
+          '  vec4 h = 1.0 - abs(x) - abs(y);',
+          '  vec4 b0 = vec4(x.xy, y.xy);',
+          '  vec4 b1 = vec4(x.zw, y.zw);',
+          '  vec4 s0 = floor(b0) * 2.0 + 1.0;',
+          '  vec4 s1 = floor(b1) * 2.0 + 1.0;',
+          '  vec4 sh = -step(h, vec4(0.0));',
+          '  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;',
+          '  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;',
+          '  vec3 p0 = vec3(a0.xy, h.x);',
+          '  vec3 p1 = vec3(a0.zw, h.y);',
+          '  vec3 p2 = vec3(a1.xy, h.z);',
+          '  vec3 p3 = vec3(a1.zw, h.w);',
+          '  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));',
+          '  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;',
+          '  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);',
+          '  m = m * m;',
+          '  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));',
+          '}',
+          '',
+          'float fbm3(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 3; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = p * 2.08 + vec3(1.7, -1.3, 1.1);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float fbm5(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 5; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = p * 2.05 + vec3(1.9, -1.1, 0.8);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float hash13(vec3 p3) {',
+          '  p3 = fract(p3 * 0.1031);',
+          '  p3 += dot(p3, p3.zyx + 31.32);',
+          '  return fract((p3.x + p3.y) * p3.z);',
+          '}',
+          '',
+          'vec3 hash33(vec3 p3) {',
+          '  p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));',
+          '  p3 += dot(p3, p3.yxz + 33.33);',
+          '  return fract((p3.xxy + p3.yxx) * p3.zyx);',
+          '}',
+          '',
+          '// Weathered, dust-mantled 3D Worley impact crater layer',
+          '// Returns vec2(heightDelta, rimBoost)',
+          'vec2 craterLayer(vec3 p, float freq, float density, float minR, float maxR, float depth, float rimH, float seed, float edgeJitter) {',
+          '  vec3 sp = p * freq + vec3(seed * 11.3, seed * 23.7, seed * 5.9);',
+          '  vec3 base = floor(sp - 0.5);',
+          '  float hAcc = 0.0;',
+          '  float rimAcc = 0.0;',
+          '  for (int ox = 0; ox < 2; ox++) {',
+          '    for (int oy = 0; oy < 2; oy++) {',
+          '      for (int oz = 0; oz < 2; oz++) {',
+          '        vec3 cell = base + vec3(float(ox), float(oy), float(oz));',
+          '        float exist = hash13(cell + seed * 3.7);',
+          '        if (exist < density) {',
+          '          vec3 rnd = hash33(cell + vec3(seed * 1.9, seed * 4.7, seed * 8.3));',
+          '          vec3 center = cell + vec3(0.25) + rnd * 0.50;',
+          '          float cr = mix(minR, maxR, hash13(cell + vec3(17.3, 5.1, 13.7) + seed));',
+          '          float d = length(sp - center);',
+          '          float dPert = d * (1.0 + edgeJitter);',
+          '          if (dPert < cr * 1.52) {',
+          '            float rn = dPert / cr;',
+          '            float cH = 0.0;',
+          '            if (rn < 1.0) {',
+          '              float bowlT = max(0.0, 1.0 - rn * rn);',
+          '              cH -= pow(bowlT, 1.45) * depth;',
+          '              float peakMask = smoothstep(0.30, 0.42, cr);',
+          '              cH += peakMask * exp(-rn * rn * 15.0) * depth * 0.22;',
+          '            }',
+          '            float rimBell = (rn < 1.0)',
+          '              ? smoothstep(0.68, 1.0, rn)',
+          '              : pow(max(0.0, 1.0 - (rn - 1.0) / 0.52), 2.35);',
+          '            cH += rimBell * rimH;',
+          '            hAcc += cH;',
+          '            rimAcc = max(rimAcc, rimBell);',
+          '          }',
+          '        }',
+          '      }',
+          '    }',
+          '  }',
+          '  return vec2(hAcc, rimAcc);',
+          '}',
+          '',
+          '// Subtle Tharsis-style shield volcano dome with tiny summit caldera',
+          'float shieldVolcano(vec3 p, vec3 center, float rad, float height, float calderaR) {',
+          '  float d = length(p - center);',
+          '  float flank = exp(-(d * d) / (rad * rad * 0.42)) * smoothstep(rad * 1.6, rad * 0.15, d);',
+          '  float caldera = exp(-(d * d) / (calderaR * calderaR));',
+          '  return flank * height - caldera * height * 0.34;',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  if (r2 > 1.03) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec3 P = normalize(vec3(nx, ny, nz));',
+          '',
+          '  // Multi-octave domain-warped fBM for Martian plateaus & wind-swept dust basins',
+          '  vec3 q = vec3(',
+          '    fbm3(P * 1.55 + vec3(2.1, -0.9, 1.4)),',
+          '    fbm3(P * 1.55 + vec3(-3.4, 4.1, 2.2)),',
+          '    fbm3(P * 1.55 + vec3(1.8, 3.2, -4.5))',
+          '  ) - 0.5;',
+          '  vec3 rWarp = vec3(',
+          '    fbm3(P * 2.6 + q * 1.35 + vec3(6.1, -2.3, 0.9)),',
+          '    fbm3(P * 2.6 + q * 1.35 + vec3(-1.8, 5.7, 3.4)),',
+          '    fbm3(P * 2.6 + q * 1.35 + vec3(4.2, 1.4, -2.8))',
+          '  ) - 0.5;',
+          '  float macro = fbm5(P * 1.95 + rWarp * 0.90 + q * 0.42);',
+          '  float midTerrain = fbm5(P * 5.2 + q * 0.65);',
+          '  float fineRegolith = fbm3(P * 16.5 + rWarp * 0.40);',
+          '',
+          '  // Subtle wind-swept aeolian dust streaks (elongated east-northeast to west-southwest)',
+          '  vec3 windP = vec3(P.x * 1.35 - P.y * 0.45, P.y * 3.8 + P.x * 1.2, P.z * 2.0);',
+          '  float windStreaks = fbm3(windP * 2.1 + q * 0.85);',
+          '  float windFine = fbm3(windP * 5.5 + rWarp * 0.45);',
+          '',
+          '  float baseElev = mix(0.24, 0.78, smoothstep(0.18, 0.84, macro * 0.74 + midTerrain * 0.26));',
+          '  baseElev += (fineRegolith - 0.5) * 0.030 + (windFine - 0.5) * 0.014;',
+          '',
+          '  // Dark volcanic basalt albedo provinces (Syrtis Major / Acidalia-inspired)',
+          '  float basaltNoise = fbm5(P * 2.05 + rWarp * 1.05 + vec3(-3.2, 1.6, 4.1));',
+          '  float basaltStreak = fbm3(vec3(P.x * 1.6 + P.y * 0.5, P.y * 3.4 - P.x * 0.7, P.z * 2.1) * 1.85 + q * 0.95);',
+          '  float northDark = smoothstep(-0.18, -0.58, ny) * smoothstep(0.38, 0.66, basaltNoise);',
+          '  float midBasalt = smoothstep(0.47, 0.74, basaltNoise * 0.72 + basaltStreak * 0.28) * smoothstep(-0.72, 0.55, ny);',
+          '  float southDark = smoothstep(0.28, 0.72, ny) * smoothstep(0.42, 0.70, fbm3(P * 2.4 + vec3(5.4, -2.1, 0.7)));',
+          '  float basaltMask = clamp(max(midBasalt * 0.90, max(northDark * 0.82, southDark * 0.68)), 0.0, 1.0);',
+          '  // Bright dust basins override parts of dark basalt for natural contrast',
+          '  float brightDust = smoothstep(0.50, 0.78, macro * 0.62 + windStreaks * 0.38) * (1.0 - basaltMask * 0.55);',
+          '  baseElev -= basaltMask * 0.055;',
+          '',
+          '  // Subtle shield-volcano rises (Tharsis-like domes in upper-left & western highlands)',
+          '  float v1 = shieldVolcano(P, normalize(vec3(-0.52, -0.26, 0.81)), 0.21, 0.145, 0.032);',
+          '  float v2 = shieldVolcano(P, normalize(vec3(-0.26, -0.44, 0.86)), 0.14, 0.095, 0.022);',
+          '  float v3 = shieldVolcano(P, normalize(vec3(-0.62,  0.04, 0.78)), 0.12, 0.075, 0.018);',
+          '  float volcanoH = v1 + v2 + v3;',
+          '  float calderaDark = clamp((max(0.0, 0.065 - length(P - normalize(vec3(-0.52, -0.26, 0.81)))) * 9.0), 0.0, 0.65);',
+          '  baseElev += volcanoH;',
+          '',
+          '  // Valles Marineris-style organic branching rift canyon across mid-latitudes',
+          '  float cNoise1 = snoise(P * 4.2 + vec3(1.4, -2.2, 3.1));',
+          '  float cNoise2 = snoise(P * 9.8 + q * 1.4 + vec3(-2.7, 1.9, 0.6));',
+          '  float cNoise3 = snoise(P * 19.0 + vec3(4.1, -0.5, 2.3));',
+          '  float cCurveY = 0.09 + 0.085 * sin(nx * 2.8 + 0.35) + cNoise1 * 0.065 + cNoise2 * 0.022;',
+          '  float mainDist = abs(ny - cCurveY);',
+          '  float mainSpan = smoothstep(-0.54, -0.34, nx) * (1.0 - smoothstep(0.32, 0.56, nx));',
+          '  float mainWidth = mix(0.022, 0.056, smoothstep(0.0, 0.65, sin((nx + 0.52) * 3.0) * 0.5 + 0.5)) * (0.72 + 0.55 * abs(cNoise1));',
+          '  float mainTrench = (1.0 - smoothstep(mainWidth * 0.25, mainWidth, mainDist)) * mainSpan;',
+          '  float mainShoulder = (smoothstep(mainWidth * 0.65, mainWidth * 1.45, mainDist) - smoothstep(mainWidth * 1.45, mainWidth * 2.9, mainDist)) * mainSpan;',
+          '',
+          '  // Branching northern tributary rift (off mid-east section)',
+          '  float b1X = nx - 0.10;',
+          '  float b1CurveY = (cCurveY - 0.02) - b1X * 0.62 + cNoise1 * 0.045 + cNoise2 * 0.018;',
+          '  float b1Span = smoothstep(-0.02, 0.05, b1X) * (1.0 - smoothstep(0.20, 0.34, b1X));',
+          '  float b1W = 0.024 * (0.65 + 0.45 * abs(cNoise2));',
+          '  float b1Trench = (1.0 - smoothstep(b1W * 0.22, b1W, abs(ny - b1CurveY))) * b1Span;',
+          '',
+          '  // Branching southwestern chasma fork',
+          '  float b2X = nx + 0.24;',
+          '  float b2CurveY = (cCurveY + 0.01) - b2X * 0.58 + cNoise2 * 0.030;',
+          '  float b2Span = smoothstep(-0.20, -0.10, b2X) * (1.0 - smoothstep(0.02, 0.08, b2X));',
+          '  float b2W = 0.020 * (0.70 + 0.45 * abs(cNoise3));',
+          '  float b2Trench = (1.0 - smoothstep(b2W * 0.22, b2W, abs(ny - b2CurveY))) * b2Span;',
+          '',
+          '  // Fine canyon floor striations & wall ledges',
+          '  float ledge = 0.85 + 0.15 * sin(mainDist * 135.0 + cNoise3 * 2.8);',
+          '  float canyonVal = clamp(max(mainTrench, max(b1Trench * 0.78, b2Trench * 0.72)), 0.0, 1.0);',
+          '  float canyonH = -canyonVal * 0.165 * ledge + mainShoulder * 0.026;',
+          '',
+          '  // Subtle organic polar ice caps (ny = -1 is North Pole / TOP)',
+          '  float nEdgeNoise = fbm5(P * 5.2 + q * 1.4 + vec3(2.8, -1.4, 3.6));',
+          '  float nJagged = snoise(P * 14.5 + rWarp * 0.9) * 0.055 + snoise(P * 28.0) * 0.022;',
+          '  float nLat = -ny + (nEdgeNoise - 0.5) * 0.18 + nJagged;',
+          '  float northCap = smoothstep(0.765, 0.835, nLat);',
+          '  // Subtle dark spiral troughs (Planum Boreum style) inside the north cap',
+          '  float spiralAng = atan(P.z, P.x) + (1.0 - max(0.0, -ny)) * 9.5;',
+          '  float spiralTrough = smoothstep(0.62, 0.94, sin(spiralAng * 3.0 + nEdgeNoise * 5.0)) * smoothstep(0.79, 0.90, -ny);',
+          '  northCap *= (1.0 - spiralTrough * 0.55);',
+          '',
+          '  // Very subtle frosty hint at the South Pole (ny = +1 / BOTTOM)',
+          '  float sEdgeNoise = fbm3(P * 6.5 + vec3(-4.1, 2.2, 1.7));',
+          '  float sJagged = snoise(P * 18.0) * 0.032;',
+          '  float southCap = smoothstep(0.905, 0.955, ny + (sEdgeNoise - 0.5) * 0.12 + sJagged) * 0.72;',
+          '  float polarIce = clamp(max(northCap, southCap), 0.0, 1.0);',
+          '',
+          '  // Weathered multi-scale impact craters (attenuated in canyon trench & polar cap)',
+          '  float edgeJitter = snoise(P * 13.5 + q * 0.9) * 0.030;',
+          '  vec2 cBasin = craterLayer(P, 2.5, 0.54, 0.23, 0.40, 0.135, 0.060, 2.1, edgeJitter * 0.6);',
+          '  vec2 cMed1 = craterLayer(P, 5.6, 0.74, 0.16, 0.36, 0.122, 0.066, 6.4, edgeJitter);',
+          '  vec2 cMed2 = craterLayer(P, 10.2, 0.68, 0.14, 0.34, 0.095, 0.052, 11.7, edgeJitter);',
+          '  vec2 cMicro = craterLayer(P, 20.5, 0.78, 0.14, 0.32, 0.055, 0.034, 18.9, edgeJitter * 0.4);',
+          '  float craterMask = (1.0 - canyonVal * 0.72) * (1.0 - polarIce * 0.68);',
+          '  float craterH = (cBasin.x + cMed1.x + cMed2.x * 0.85 + cMicro.x) * craterMask;',
+          '  float rimBoost = clamp((cBasin.y * 0.48 + cMed1.y * 0.80 + cMed2.y * 0.58 + cMicro.y * 0.32) * craterMask, 0.0, 1.0);',
+          '  float bowlMask = clamp(-craterH * 4.0, 0.0, 1.0);',
+          '',
+          '  // Final unified heightmap stored in alpha channel',
+          '  float hFinal = clamp(baseElev + craterH + canyonH + polarIce * 0.035, 0.02, 0.98);',
+          '',
+          '  // Authentic warm Martian color palette',
+          '  vec3 cEspresso = vec3(0.19, 0.09, 0.06);',
+          '  vec3 cMahogany = vec3(0.32, 0.13, 0.08);',
+          '  vec3 cUmber = vec3(0.42, 0.19, 0.12);',
+          '  vec3 cBurntSienna = vec3(0.62, 0.25, 0.14);',
+          '  vec3 cCanyonRed = vec3(0.71, 0.29, 0.16);',
+          '  vec3 cTerracotta = vec3(0.79, 0.37, 0.20);',
+          '  vec3 cRustOrange = vec3(0.84, 0.45, 0.24);',
+          '  vec3 cOchre = vec3(0.88, 0.58, 0.36);',
+          '  vec3 cSandyPeach = vec3(0.93, 0.70, 0.50);',
+          '  vec3 cApricot = vec3(0.95, 0.76, 0.58);',
+          '  vec3 cIceFrost = vec3(0.94, 0.87, 0.83);',
+          '  vec3 cIceCore = vec3(0.96, 0.92, 0.90);',
+          '',
+          '  // Base warm desert gradient driven by elevation & dust',
+          '  float hTone = clamp(baseElev * 0.76 + midTerrain * 0.24 + (windStreaks - 0.5) * 0.18, 0.0, 1.0);',
+          '  vec3 desert = mix(cBurntSienna, cCanyonRed, smoothstep(0.16, 0.34, hTone));',
+          '  desert = mix(desert, cTerracotta, smoothstep(0.34, 0.52, hTone));',
+          '  desert = mix(desert, cRustOrange, smoothstep(0.52, 0.68, hTone));',
+          '  desert = mix(desert, cOchre, smoothstep(0.68, 0.84, hTone));',
+          '  desert = mix(desert, cSandyPeach, smoothstep(0.84, 0.98, hTone));',
+          '  // Sunlit muted apricot dust basin highlights',
+          '  desert = mix(desert, cApricot, brightDust * 0.36);',
+          '',
+          '  // Contrast against darker volcanic basaltic plains',
+          '  vec3 basaltCol = mix(cMahogany, cUmber, smoothstep(0.25, 0.75, fineRegolith * 0.6 + windFine * 0.4));',
+          '  basaltCol = mix(cEspresso, basaltCol, smoothstep(0.12, 0.72, macro + midTerrain * 0.25));',
+          '  vec3 col = mix(desert, basaltCol, basaltMask * (0.76 + 0.16 * (1.0 - windStreaks)));',
+          '',
+          '  // Weathered crater rims catch lighter ochre dust; deep bowls darken slightly',
+          '  col = mix(col, mix(cOchre, cSandyPeach, 0.45), rimBoost * 0.28 * (1.0 - basaltMask * 0.45));',
+          '  col = mix(col, col * 0.78 + cMahogany * 0.12, bowlMask * 0.36);',
+          '  // Subtle dusty caldera darkening on primary shield dome',
+          '  col = mix(col, cMahogany, calderaDark * 0.32);',
+          '',
+          '  // Deep mahogany & charcoal-brown Valles Marineris trench walls & floor',
+          '  vec3 trenchCol = mix(cMahogany, cEspresso, smoothstep(0.25, 0.88, canyonVal));',
+          '  col = mix(col, trenchCol, canyonVal * 0.84);',
+          '  // Slight sunlit rust-ochre rim along canyon escarpment shoulders',
+          '  col = mix(col, cOchre, clamp(mainShoulder * 0.55, 0.0, 0.35));',
+          '',
+          '  // Frosty chalky-ivory / pale-pink polar ice cap',
+          '  vec3 iceCol = mix(cIceFrost, cIceCore, smoothstep(0.22, 0.80, polarIce));',
+          '  col = mix(col, iceCol, smoothstep(0.06, 0.90, polarIce));',
+          '',
+          '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), hFinal);',
+          '}'
+        ].join('\n');
+
+        const fsShade = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          'uniform sampler2D uAlbedo;',
+          'uniform vec2 uLightDir;',
+          'uniform float uTexel;',
+          '',
+          'float hash12(vec2 p) {',
+          '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+          '  p3 += dot(p3, p3.yzx + 33.33);',
+          '  return fract((p3.x + p3.y) * p3.z);',
+          '}',
+          '',
+          'float softLightChannel(float base, float blend) {',
+          '  return (blend < 0.5)',
+          '    ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend))',
+          '    : (sqrt(max(0.0, base)) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  float dist = sqrt(r2);',
+          '  float alpha = smoothstep(1.0, 0.992, dist);',
+          '  if (alpha <= 0.001) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec4 data = texture2D(uAlbedo, vUv);',
+          '  vec3 albedo = data.rgb;',
+          '  float hC = data.a;',
+          '',
+          '  // Multi-radius finite-difference normal perturbation for canyon & crater relief',
+          '  float hL = texture2D(uAlbedo, vUv + vec2(-uTexel, 0.0)).a;',
+          '  float hR = texture2D(uAlbedo, vUv + vec2( uTexel, 0.0)).a;',
+          '  float hD = texture2D(uAlbedo, vUv + vec2(0.0, -uTexel)).a;',
+          '  float hU = texture2D(uAlbedo, vUv + vec2(0.0,  uTexel)).a;',
+          '  float hL2 = texture2D(uAlbedo, vUv + vec2(-uTexel * 2.0, 0.0)).a;',
+          '  float hR2 = texture2D(uAlbedo, vUv + vec2( uTexel * 2.0, 0.0)).a;',
+          '  float hD2 = texture2D(uAlbedo, vUv + vec2(0.0, -uTexel * 2.0)).a;',
+          '  float hU2 = texture2D(uAlbedo, vUv + vec2(0.0,  uTexel * 2.0)).a;',
+          '',
+          '  // ny decreases as vUv.y increases, so dHdy uses (hD - hU)',
+          '  float dHdx = clamp((hR - hL) * 2.8 + (hR2 - hL2) * 1.25, -0.66, 0.66);',
+          '  float dHdy = clamp((hD - hU) * 2.8 + (hD2 - hU2) * 1.25, -0.66, 0.66);',
+          '  float edgeAtten = smoothstep(0.05, 0.34, nz);',
+          '  vec3 N = normalize(vec3(nx - dHdx * edgeAtten, ny - dHdy * edgeAtten, nz));',
+          '  vec3 Ngeom = vec3(nx, ny, nz);',
+          '',
+          '  // Local cavity ambient occlusion so canyon trenches & crater bowls hold crisp shadow',
+          '  float hAvg = (hL + hR + hD + hU + hL2 + hR2 + hD2 + hU2) * 0.125;',
+          '  float ao = clamp(1.0 + (hC - hAvg) * 3.8, 0.66, 1.09);',
+          '',
+          '  // Dynamic directional sun lighting relative to central sun (Canvas Y-down matches ny)',
+          '  vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 0.50));',
+          '  vec3 V = vec3(0.0, 0.0, 1.0);',
+          '  float ndl = dot(N, L);',
+          '  float ndlGeom = dot(Ngeom, L);',
+          '  float diff = smoothstep(-0.20, 0.94, ndl * 0.82 + ndlGeom * 0.18);',
+          '  float term = smoothstep(-0.50, 0.34, ndlGeom);',
+          '',
+          '  // Deep espresso-charcoal shadow grading smoothly into sunlit dusty-orange face',
+          '  vec3 shadowTint = vec3(0.055, 0.022, 0.015);',
+          '  vec3 sunTint = vec3(1.04, 0.99, 0.95);',
+          '  vec3 litColor = mix(shadowTint + albedo * 0.09, albedo * sunTint * ao, diff);',
+          '  litColor *= (0.28 + 0.76 * term);',
+          '',
+          '  // Subtle matte mineral sheen (slightly crisper on frosty polar ice)',
+          '  float iceLuma = smoothstep(0.76, 0.92, (albedo.r + albedo.g + albedo.b) * 0.333);',
+          '  vec3 H = normalize(L + V);',
+          '  float spec = pow(max(dot(N, H), 0.0), mix(18.0, 28.0, iceLuma)) * smoothstep(0.0, 0.72, ndlGeom);',
+          '  litColor += vec3(0.99, 0.86, 0.72) * spec * mix(0.045, 0.11, iceLuma);',
+          '',
+          '  // Delicate thin dusty peach-amber atmospheric limb haze hugging the sunlit edge',
+          '  float fresnel = pow(clamp(1.0 - nz, 0.0, 1.0), 3.2);',
+          '  float limbTight = pow(clamp(1.0 - nz, 0.0, 1.0), 5.2);',
+          '  float sunRimMask = 0.16 + 0.84 * smoothstep(-0.36, 0.72, ndlGeom);',
+          '  litColor += vec3(0.96, 0.68, 0.46) * (fresnel * 0.34 + limbTight * 0.22) * sunRimMask;',
+          '  litColor += vec3(0.42, 0.18, 0.11) * fresnel * (1.0 - sunRimMask) * 0.14;',
+          '',
+          '  // Fine film-grain blended via soft-light (cohesive matte finish, detail preserved)',
+          '  float g = 0.5 + (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + vec2(41.3, 19.7)) - 1.0) * 0.5;',
+          '  vec3 grained = vec3(',
+          '    softLightChannel(clamp(litColor.r, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.g, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.b, 0.0, 1.0), g)',
+          '  );',
+          '  vec3 finalCol = clamp(mix(litColor, grained, 0.08), 0.0, 1.0);',
+          '',
+          '  gl_FragColor = vec4(finalCol * alpha, alpha);',
+          '}'
+        ].join('\n');
+
+        const renderer = createTwoPassWebGLPlanet(size, fsAlbedo, fsShade, 'Family Planet');
+        if (renderer) {
+          renderer.subtleHalo = true;
+        }
+        return renderer;
+      }
+
+      // Canvas 2D fallback (512x512 Martian heightmap + ImageData + normal-perturbed lighting)
+      function createFamilyPlanetFallback(size) {
+        const rand = mulberry32(20260707);
+        const perm = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const t = p[i]; p[i] = p[j]; p[j] = t;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+        function hash(ix, iy, iz) {
+          return perm[(perm[(perm[ix & 255] + (iy & 255)) & 255] + (iz & 255)) & 255] * 0.00392156862745098;
+        }
+
+        function noise(x, y, z) {
+          const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+          const fx = x - ix, fy = y - iy, fz = z - iz;
+          const u = fx * fx * (3 - 2 * fx);
+          const v = fy * fy * (3 - 2 * fy);
+          const w = fz * fz * (3 - 2 * fz);
+          const n000 = hash(ix, iy, iz), n100 = hash(ix + 1, iy, iz);
+          const n010 = hash(ix, iy + 1, iz), n110 = hash(ix + 1, iy + 1, iz);
+          const n001 = hash(ix, iy, iz + 1), n101 = hash(ix + 1, iy, iz + 1);
+          const n011 = hash(ix, iy + 1, iz + 1), n111 = hash(ix + 1, iy + 1, iz + 1);
+          const nx00 = n000 + (n100 - n000) * u, nx10 = n010 + (n110 - n010) * u;
+          const nx01 = n001 + (n101 - n001) * u, nx11 = n011 + (n111 - n011) * u;
+          const nxy0 = nx00 + (nx10 - nx00) * v, nxy1 = nx01 + (nx11 - nx01) * v;
+          return nxy0 + (nxy1 - nxy0) * w;
+        }
+
+        function fbm(x, y, z, oct) {
+          let sum = 0, amp = 0.5, norm = 0, f = 1;
+          for (let i = 0; i < oct; i++) {
+            sum += amp * noise(x * f + i * 1.7, y * f - i * 1.3, z * f + i * 1.1);
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.05;
+          }
+          return sum / norm;
+        }
+
+        function smoothstep(e0, e1, x) {
+          const t = clamp((x - e0) / (e1 - e0), 0, 1);
+          return t * t * (3 - 2 * t);
+        }
+
+        function mixC(c0, c1, t) {
+          return [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+        }
+
+        const cRand = mulberry32(7072026);
+        const craters = [];
+        function addCraters(count, rMin, rMax, depth, rimH) {
+          for (let i = 0; i < count; i++) {
+            const z = cRand() * 1.02 - 0.04;
+            const phi = cRand() * Math.PI * 2;
+            const xy = Math.sqrt(Math.max(0, 1 - z * z));
+            const r = rMin + cRand() * (rMax - rMin);
+            const rOuter = r * 1.52;
+            craters.push({
+              x: Math.cos(phi) * xy,
+              y: Math.sin(phi) * xy,
+              z: clamp(z, -1, 1),
+              r,
+              cosOuter: Math.cos(Math.min(Math.PI, rOuter)),
+              depth,
+              rimH
+            });
+          }
+        }
+        addCraters(8, 0.22, 0.38, 0.11, 0.048);
+        addCraters(44, 0.08, 0.18, 0.082, 0.044);
+        addCraters(110, 0.03, 0.072, 0.048, 0.026);
+
+        const cEspresso = [0.19, 0.09, 0.06];
+        const cMahogany = [0.32, 0.13, 0.08];
+        const cUmber = [0.42, 0.19, 0.12];
+        const cBurntSienna = [0.62, 0.25, 0.14];
+        const cCanyonRed = [0.71, 0.29, 0.16];
+        const cTerracotta = [0.79, 0.37, 0.20];
+        const cRustOrange = [0.84, 0.45, 0.24];
+        const cOchre = [0.88, 0.58, 0.36];
+        const cSandyPeach = [0.93, 0.70, 0.50];
+        const cIceFrost = [0.94, 0.87, 0.83];
+        const cIceCore = [0.96, 0.92, 0.90];
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = size;
+        outCanvas.height = size;
+        const octx = outCanvas.getContext('2d');
+        const outImg = octx.createImageData(size, size);
+        const outData = outImg.data;
+
+        const total = size * size;
+        const hMap = new Float32Array(total);
+        const albR = new Float32Array(total);
+        const albG = new Float32Array(total);
+        const albB = new Float32Array(total);
+        const albA = new Float32Array(total);
+        const grainArr = new Float32Array(total);
+
+        const half = size * 0.5;
+        const invR = 1 / half;
+        const gRand = mulberry32(771199);
+
+        for (let py = 0; py < size; py++) {
+          const ny = (py + 0.5 - half) * invR;
+          for (let px = 0; px < size; px++) {
+            const nx = (px + 0.5 - half) * invR;
+            const r2 = nx * nx + ny * ny;
+            const idx = py * size + px;
+            if (r2 > 1.03) {
+              albA[idx] = 0;
+              hMap[idx] = 0.5;
+              continue;
+            }
+            const dist = Math.sqrt(r2);
+            const alpha = smoothstep(1.0, 0.992, dist);
+            const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, r2)));
+            const qx = fbm(nx * 1.55 + 2.1, ny * 1.55 - 0.9, nz * 1.55 + 1.4, 3) - 0.5;
+            const qy = fbm(nx * 1.55 - 3.4, ny * 1.55 + 4.1, nz * 1.55 + 2.2, 3) - 0.5;
+            const macro = fbm(nx * 1.95 + qx * 0.9, ny * 1.95 + qy * 0.9, nz * 1.95, 5);
+            const detail = fbm(nx * 5.2 + qx * 0.6, ny * 5.2 + qy * 0.6, nz * 5.2, 4);
+            const wind = fbm(nx * 2.8 - ny * 0.9 + qx * 0.8, ny * 6.8 + qy * 0.5, nz * 4.0, 3);
+            const basaltNoise = fbm(nx * 2.1 + qx - 3.2, ny * 2.1 + qy + 1.6, nz * 2.1 + 4.1, 4);
+            const basaltMask = clamp(smoothstep(0.47, 0.72, basaltNoise), 0, 1);
+
+            let baseElev = lerp(0.24, 0.78, smoothstep(0.18, 0.84, macro * 0.74 + detail * 0.26)) - basaltMask * 0.055;
+
+            // Valles Marineris-style branching mid-latitude rift canyon
+            const cn = noise(nx * 4.2 + 1.4, ny * 4.2 - 2.2, nz * 4.2 + 3.1) * 2 - 1;
+            const cCurveY = 0.09 + 0.085 * Math.sin(nx * 2.8 + 0.35) + cn * 0.06;
+            const mainSpan = smoothstep(-0.54, -0.34, nx) * (1 - smoothstep(0.32, 0.56, nx));
+            const mainW = 0.042 * (0.72 + 0.5 * Math.abs(cn));
+            const mainTrench = (1 - smoothstep(mainW * 0.25, mainW, Math.abs(ny - cCurveY))) * mainSpan;
+            const canyonVal = clamp(mainTrench, 0, 1);
+
+            // Jagged North Polar ice cap (ny = -1 is top / North Pole)
+            const nEdge = fbm(nx * 5.2 + qx + 2.8, ny * 5.2 + qy - 1.4, nz * 5.2 + 3.6, 4);
+            const nJagged = (noise(nx * 14.5, ny * 14.5, nz * 14.5) * 2 - 1) * 0.055;
+            const polarIce = clamp(smoothstep(0.765, 0.835, -ny + (nEdge - 0.5) * 0.18 + nJagged), 0, 1);
+
+            let craterH = 0;
+            let rimBoost = 0;
+            const craterMask = (1 - canyonVal * 0.72) * (1 - polarIce * 0.68);
+            for (let ci = 0; ci < craters.length; ci++) {
+              const c = craters[ci];
+              const dotp = nx * c.x + ny * c.y + nz * c.z;
+              if (dotp < c.cosOuter) continue;
+              const d = Math.acos(clamp(dotp, -1, 1));
+              const rn = d / c.r;
+              if (rn < 1.0) {
+                craterH -= Math.pow(Math.max(0, 1 - rn * rn), 1.45) * c.depth;
+              }
+              const rimBell = rn < 1.0
+                ? smoothstep(0.68, 1.0, rn)
+                : Math.pow(Math.max(0, 1 - (rn - 1.0) / 0.52), 2.35);
+              craterH += rimBell * c.rimH;
+              if (rimBell > rimBoost) rimBoost = rimBell;
+            }
+            craterH *= craterMask;
+            rimBoost *= craterMask;
+            const hFinal = clamp(baseElev + craterH - canyonVal * 0.16 + polarIce * 0.035, 0.02, 0.98);
+
+            const hTone = clamp(baseElev * 0.76 + detail * 0.24 + (wind - 0.5) * 0.18, 0, 1);
+            let col = mixC(cBurntSienna, cCanyonRed, smoothstep(0.16, 0.34, hTone));
+            col = mixC(col, cTerracotta, smoothstep(0.34, 0.52, hTone));
+            col = mixC(col, cRustOrange, smoothstep(0.52, 0.68, hTone));
+            col = mixC(col, cOchre, smoothstep(0.68, 0.84, hTone));
+            col = mixC(col, cSandyPeach, smoothstep(0.84, 0.98, hTone));
+
+            const basaltCol = mixC(cEspresso, cUmber, smoothstep(0.2, 0.78, macro));
+            col = mixC(col, basaltCol, basaltMask * 0.76);
+            col = mixC(col, cOchre, rimBoost * 0.24);
+            col = mixC(col, mixC(cMahogany, cEspresso, canyonVal), canyonVal * 0.84);
+            col = mixC(col, mixC(cIceFrost, cIceCore, smoothstep(0.22, 0.80, polarIce)), smoothstep(0.06, 0.90, polarIce));
+
+            albR[idx] = clamp(col[0], 0, 1);
+            albG[idx] = clamp(col[1], 0, 1);
+            albB[idx] = clamp(col[2], 0, 1);
+            albA[idx] = alpha;
+            hMap[idx] = hFinal;
+            grainArr[idx] = (gRand() + gRand() - 1.0) * 0.026;
+          }
+        }
+
+        let lastUx = NaN, lastUy = NaN;
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) return;
+          lastUx = ux; lastUy = uy;
+          const lz = 0.50;
+          const lLen = Math.hypot(ux, uy, lz) || 1;
+          const lx = ux / lLen, ly = uy / lLen, lnZ = lz / lLen;
+
+          for (let py = 0; py < size; py++) {
+            const ny = (py + 0.5 - half) * invR;
+            const yU = py > 0 ? py - 1 : 0;
+            const yD = py < size - 1 ? py + 1 : size - 1;
+            for (let px = 0; px < size; px++) {
+              const idx = py * size + px;
+              const o = idx * 4;
+              const alpha = albA[idx];
+              if (alpha <= 0) {
+                outData[o + 3] = 0;
+                continue;
+              }
+              const xL = px > 0 ? px - 1 : 0;
+              const xR = px < size - 1 ? px + 1 : size - 1;
+              const nx = (px + 0.5 - half) * invR;
+              const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
+              const edgeAtten = smoothstep(0.05, 0.34, nz);
+              const dHdx = clamp((hMap[py * size + xR] - hMap[py * size + xL]) * 3.6, -0.62, 0.62) * edgeAtten;
+              const dHdy = clamp((hMap[yD * size + px] - hMap[yU * size + px]) * 3.6, -0.62, 0.62) * edgeAtten;
+              let pnx = nx - dHdx;
+              let pny = ny - dHdy;
+              let pnz = nz;
+              const pnLen = Math.hypot(pnx, pny, pnz) || 1;
+              pnx /= pnLen; pny /= pnLen; pnz /= pnLen;
+
+              const ndl = pnx * lx + pny * ly + pnz * lnZ;
+              const ndlGeom = nx * lx + ny * ly + nz * lnZ;
+              const diff = smoothstep(-0.20, 0.94, ndl * 0.82 + ndlGeom * 0.18);
+              const term = smoothstep(-0.50, 0.34, ndlGeom);
+              const fres = Math.pow(clamp(1 - nz, 0, 1), 3.2) * (0.16 + 0.84 * smoothstep(-0.36, 0.72, ndlGeom));
+              const g = grainArr[idx];
+              const shade = 0.28 + 0.76 * term;
+              const cr = clamp(((0.055 + albR[idx] * 0.09) * (1 - diff) + albR[idx] * diff) * shade + fres * 0.42 + g, 0, 1);
+              const cg = clamp(((0.022 + albG[idx] * 0.09) * (1 - diff) + albG[idx] * diff) * shade + fres * 0.29 + g, 0, 1);
+              const cb = clamp(((0.015 + albB[idx] * 0.09) * (1 - diff) + albB[idx] * diff) * shade + fres * 0.19 + g, 0, 1);
+              outData[o] = Math.round(cr * 255);
+              outData[o + 1] = Math.round(cg * 255);
+              outData[o + 2] = Math.round(cb * 255);
+              outData[o + 3] = Math.round(alpha * 255);
+            }
+          }
+          octx.putImageData(outImg, 0, 0);
+        }
+
+        render(-0.68, -0.73);
+        return { canvas: outCanvas, render, subtleHalo: true };
+      }
+
+      function createFamilyPlanetRenderer(size) {
+        try {
+          const webgl = createFamilyPlanetWebGL(size);
+          if (webgl) {
+            webgl.subtleHalo = true;
+            return webgl;
+          }
+        } catch (err) {
+          console.warn('WebGL unavailable for Family Planet, using Canvas fallback:', err);
+        }
+        return createFamilyPlanetFallback(512);
+      }
+
+      // ------------------------------------------------------------------
+      // Dedicated WebGL 1.0 2-Pass Shader Renderer — Planet of Randomness
+      // Pass 1: 3D spherical tangent-curl turbulence + recursive 6-octave
+      //         domain-warped fBM + organic amber-ochre patch islands.
+      // Pass 2: Dramatic directional sun lighting, near-black emerald
+      //         terminator, luminous electric-lime Fresnel rim & grain.
+      // ------------------------------------------------------------------
+      function createPlanetOfRandomnessWebGL(size) {
+        const fsAlbedo = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          '',
+          'vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }',
+          'vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }',
+          '',
+          'float snoise(vec3 v) {',
+          '  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);',
+          '  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);',
+          '  vec3 i = floor(v + dot(v, C.yyy));',
+          '  vec3 x0 = v - i + dot(i, C.xxx);',
+          '  vec3 g = step(x0.yzx, x0.xyz);',
+          '  vec3 l = 1.0 - g;',
+          '  vec3 i1 = min(g.xyz, l.zxy);',
+          '  vec3 i2 = max(g.xyz, l.zxy);',
+          '  vec3 x1 = x0 - i1 + C.xxx;',
+          '  vec3 x2 = x0 - i2 + C.yyy;',
+          '  vec3 x3 = x0 - D.yyy;',
+          '  i = mod289(i);',
+          '  vec4 p = permute(permute(permute(',
+          '    i.z + vec4(0.0, i1.z, i2.z, 1.0))',
+          '    + i.y + vec4(0.0, i1.y, i2.y, 1.0))',
+          '    + i.x + vec4(0.0, i1.x, i2.x, 1.0));',
+          '  float n_ = 0.142857142857;',
+          '  vec3 ns = n_ * D.wyz - D.xzx;',
+          '  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);',
+          '  vec4 x_ = floor(j * ns.z);',
+          '  vec4 y_ = floor(j - 7.0 * x_);',
+          '  vec4 x = x_ * ns.x + ns.yyyy;',
+          '  vec4 y = y_ * ns.x + ns.yyyy;',
+          '  vec4 h = 1.0 - abs(x) - abs(y);',
+          '  vec4 b0 = vec4(x.xy, y.xy);',
+          '  vec4 b1 = vec4(x.zw, y.zw);',
+          '  vec4 s0 = floor(b0) * 2.0 + 1.0;',
+          '  vec4 s1 = floor(b1) * 2.0 + 1.0;',
+          '  vec4 sh = -step(h, vec4(0.0));',
+          '  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;',
+          '  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;',
+          '  vec3 p0 = vec3(a0.xy, h.x);',
+          '  vec3 p1 = vec3(a0.zw, h.y);',
+          '  vec3 p2 = vec3(a1.xy, h.z);',
+          '  vec3 p3 = vec3(a1.zw, h.w);',
+          '  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));',
+          '  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;',
+          '  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);',
+          '  m = m * m;',
+          '  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));',
+          '}',
+          '',
+          'vec3 rotOct(vec3 p) {',
+          '  vec3 a = vec3(0.80 * p.x + 0.60 * p.y, -0.60 * p.x + 0.80 * p.y, p.z);',
+          '  return vec3(a.x, 0.80 * a.y + 0.60 * a.z, -0.60 * a.y + 0.80 * a.z);',
+          '}',
+          '',
+          'float fbm3(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 3; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.04 + vec3(1.7, -1.3, 1.1);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float fbm4(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 4; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.05 + vec3(2.1, -1.7, 0.9);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float fbm6(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 6; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.04 + vec3(1.9, -1.1, 1.3);',
+          '    amp *= 0.48;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          '// Soft-bounded divergence-free tangent-sphere curl via tetrahedral gradient',
+          'vec3 sphereCurl(vec3 p, float freq, vec3 seed) {',
+          '  float e = 0.06;',
+          '  vec3 q = p * freq + seed;',
+          '  vec3 k1 = vec3( 1.0, -1.0, -1.0);',
+          '  vec3 k2 = vec3(-1.0, -1.0,  1.0);',
+          '  vec3 k3 = vec3(-1.0,  1.0, -1.0);',
+          '  vec3 k4 = vec3( 1.0,  1.0,  1.0);',
+          '  vec3 grad = (',
+          '    k1 * snoise(q + k1 * e) +',
+          '    k2 * snoise(q + k2 * e) +',
+          '    k3 * snoise(q + k3 * e) +',
+          '    k4 * snoise(q + k4 * e)',
+          '  ) / (4.0 * e);',
+          '  vec3 v = cross(p, grad);',
+          '  return v / (1.0 + length(v) * 0.45);',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  if (r2 > 1.03) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec3 P = normalize(vec3(nx, ny, nz));',
+          '',
+          '  // 3-stage bounded tangent-sphere curl advection for legible swirling fluid eddies',
+          '  vec3 p1 = normalize(P  + sphereCurl(P,  1.85, vec3( 1.7, -2.3,  0.9)) * 0.24);',
+          '  vec3 p2 = normalize(p1 + sphereCurl(p1, 4.10, vec3(-3.1,  4.2, -1.8)) * 0.135);',
+          '  vec3 p3 = normalize(p2 + sphereCurl(p2, 8.20, vec3( 5.3, -1.4,  3.7)) * 0.052);',
+          '',
+          '  // Two-stage recursive domain-warped 6-octave fBM at legible vortex scales',
+          '  vec3 q = vec3(',
+          '    fbm3(p3 * 1.85 + vec3( 2.1, -1.3,  3.4)),',
+          '    fbm3(p3 * 1.85 + vec3(-4.2,  3.1, -1.7)),',
+          '    fbm3(p3 * 1.85 + vec3( 1.4,  5.2, -2.9))',
+          '  ) - 0.5;',
+          '  vec3 r = vec3(',
+          '    fbm3(p3 * 2.85 + q * 0.95 + vec3( 6.3, -2.1,  1.5)),',
+          '    fbm3(p3 * 2.85 + q * 0.95 + vec3(-2.7,  4.8,  3.2)),',
+          '    fbm3(p3 * 2.85 + q * 0.95 + vec3( 3.9, -4.1, -2.4))',
+          '  ) - 0.5;',
+          '  float vortexField = fbm6(p3 * 2.35 + r * 0.92 + q * 0.45);',
+          '',
+          '  // High-contrast curled spiral filaments and deep ink troughs',
+          '  float filament = pow(1.0 - abs(snoise(p3 * 3.85 + r * 1.15)), 2.5);',
+          '  float microCurl = pow(1.0 - abs(snoise(p3 * 7.60 + r * 0.70 + q * 0.35)), 2.3);',
+          '  float trough = smoothstep(0.24, 0.76, fbm4(p3 * 2.90 - r * 0.80 + vec3(4.1, -1.9, 2.3)));',
+          '  float curlDetail = clamp(vortexField * 0.56 + filament * 0.28 + microCurl * 0.16, 0.0, 1.0);',
+          '  float greenVal = clamp((curlDetail - 0.16) * 1.25 * (0.62 + 0.48 * trough), 0.0, 1.0);',
+          '',
+          '  // Bold organic warm amber-ochre cloud islands flowing along the exact same currents',
+          '  float amberMacro = fbm4(p1 * 1.45 + q * 0.50 + vec3(2.4, -1.8, 1.1));',
+          '  float amberCurl = fbm3(p2 * 3.10 + r * 0.70 + vec3(-2.2, 3.4, 2.7));',
+          '  float amberMask = smoothstep(0.46, 0.62, amberMacro * 0.76 + amberCurl * 0.24 + (filament - 0.38) * 0.08);',
+          '',
+          '  // Reference-matched emerald, chartreuse, acid lime & amber-ochre palette',
+          '  vec3 cAbyss      = vec3(0.020, 0.114, 0.055); // #051d0e',
+          '  vec3 cForest     = vec3(0.047, 0.239, 0.110); // #0c3d1c',
+          '  vec3 cJungle     = vec3(0.122, 0.478, 0.173); // #1f7a2c',
+          '  vec3 cChartreuse = vec3(0.341, 0.722, 0.192); // #57b831',
+          '  vec3 cLimeAccent = vec3(0.608, 0.910, 0.235); // #9be83c eddy crest accent',
+          '',
+          '  vec3 cDeepBronze = vec3(0.310, 0.165, 0.045);',
+          '  vec3 cBurntAmber = vec3(0.561, 0.329, 0.086); // #8f5416',
+          '  vec3 cWarmOchre  = vec3(0.769, 0.498, 0.137); // #c47f23',
+          '  vec3 cGoldenRust = vec3(0.859, 0.588, 0.173); // #db962c',
+          '',
+          '  vec3 greenCol = mix(cAbyss, cForest, smoothstep(0.12, 0.34, greenVal));',
+          '  greenCol = mix(greenCol, cJungle, smoothstep(0.30, 0.54, greenVal));',
+          '  greenCol = mix(greenCol, cChartreuse, smoothstep(0.50, 0.76, greenVal));',
+          '  greenCol = mix(greenCol, cLimeAccent, smoothstep(0.72, 0.95, greenVal) * 0.72 + filament * 0.12);',
+          '',
+          '  float amberTone = clamp(greenVal * 0.58 + amberCurl * 0.42, 0.0, 1.0);',
+          '  vec3 amberCol = mix(cDeepBronze, cBurntAmber, smoothstep(0.16, 0.42, amberTone));',
+          '  amberCol = mix(amberCol, cWarmOchre, smoothstep(0.40, 0.68, amberTone));',
+          '  amberCol = mix(amberCol, cGoldenRust, smoothstep(0.66, 0.94, amberTone));',
+          '',
+          '  // Weave amber patches into the green vortex currents so dark emerald tendrils thread through',
+          '  vec3 col = mix(greenCol, amberCol, amberMask * (0.92 - 0.22 * (1.0 - trough)));',
+          '  float hFinal = clamp(0.12 + greenVal * 0.76 + filament * 0.12, 0.02, 0.98);',
+          '',
+          '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), hFinal);',
+          '}'
+        ].join('\n');
+
+        const fsShade = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          'uniform sampler2D uAlbedo;',
+          'uniform vec2 uLightDir;',
+          'uniform float uTexel;',
+          '',
+          'float hash12(vec2 p) {',
+          '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+          '  p3 += dot(p3, p3.yzx + 33.33);',
+          '  return fract((p3.x + p3.y) * p3.z);',
+          '}',
+          '',
+          'float softLightChannel(float base, float blend) {',
+          '  return (blend < 0.5)',
+          '    ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend))',
+          '    : (sqrt(max(0.0, base)) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  float dist = sqrt(r2);',
+          '  float alpha = smoothstep(1.0, 0.992, dist);',
+          '  if (alpha <= 0.001) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec4 data = texture2D(uAlbedo, vUv);',
+          '  vec3 albedo = data.rgb;',
+          '  float hC = data.a;',
+          '',
+          '  // Multi-radius finite-difference normal perturbation for tactile fluid-vortex relief',
+          '  float hL = texture2D(uAlbedo, vUv + vec2(-uTexel, 0.0)).a;',
+          '  float hR = texture2D(uAlbedo, vUv + vec2( uTexel, 0.0)).a;',
+          '  float hD = texture2D(uAlbedo, vUv + vec2(0.0, -uTexel)).a;',
+          '  float hU = texture2D(uAlbedo, vUv + vec2(0.0,  uTexel)).a;',
+          '  float hL2 = texture2D(uAlbedo, vUv + vec2(-uTexel * 2.0, 0.0)).a;',
+          '  float hR2 = texture2D(uAlbedo, vUv + vec2( uTexel * 2.0, 0.0)).a;',
+          '  float hD2 = texture2D(uAlbedo, vUv + vec2(0.0, -uTexel * 2.0)).a;',
+          '  float hU2 = texture2D(uAlbedo, vUv + vec2(0.0,  uTexel * 2.0)).a;',
+          '',
+          '  float dHdx = clamp((hR - hL) * 1.15 + (hR2 - hL2) * 0.55, -0.30, 0.30);',
+          '  float dHdy = clamp((hD - hU) * 1.15 + (hD2 - hU2) * 0.55, -0.30, 0.30);',
+          '  float edgeAtten = smoothstep(0.05, 0.35, nz);',
+          '  vec3 N = normalize(vec3(nx - dHdx * edgeAtten, ny - dHdy * edgeAtten, nz));',
+          '  vec3 Ngeom = vec3(nx, ny, nz);',
+          '',
+          '  // Subtle local cavity ambient occlusion inside deep vortex troughs',
+          '  float hAvg = (hL + hR + hD + hU + hL2 + hR2 + hD2 + hU2) * 0.125;',
+          '  float ao = clamp(1.0 + (hC - hAvg) * 1.4, 0.84, 1.06);',
+          '',
+          '  // Dramatic directional sun lighting relative to central sun',
+          '  vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 0.44));',
+          '  float ndl = dot(N, L);',
+          '  float ndlGeom = dot(Ngeom, L);',
+          '  float diff = smoothstep(-0.22, 0.88, ndl * 0.72 + ndlGeom * 0.28);',
+          '  float term = smoothstep(-0.42, 0.32, ndlGeom);',
+          '',
+          '  // Rich near-black emerald shadow grading into sunlit chartreuse/amber face',
+          '  vec3 shadowTint = vec3(0.010, 0.044, 0.022);',
+          '  vec3 sunTint = vec3(1.02, 1.04, 0.94);',
+          '  vec3 litColor = mix(shadowTint + albedo * 0.14, albedo * sunTint * ao, diff);',
+          '  litColor *= (0.07 + 0.97 * term);',
+          '',
+          '  // Luminous electric-lime atmospheric Fresnel rim hugging the sunlit crescent',
+          '  float fresnel = pow(clamp(1.0 - nz, 0.0, 1.0), 2.7);',
+          '  float limbTight = pow(clamp(1.0 - nz, 0.0, 1.0), 5.2);',
+          '  float sunRimMask = smoothstep(-0.24, 0.60, ndlGeom);',
+          '  litColor += vec3(0.718, 0.969, 0.282) * fresnel * 0.60 * sunRimMask;',
+          '  litColor += vec3(0.847, 1.000, 0.439) * limbTight * 0.68 * sunRimMask;',
+          '  litColor += vec3(0.040, 0.160, 0.070) * fresnel * (1.0 - sunRimMask) * 0.10;',
+          '',
+          '  // Subtle cohesive film grain preserving crisp swirl detail',
+          '  float g = 0.5 + (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + vec2(37.1, 23.9)) - 1.0) * 0.5;',
+          '  vec3 grained = vec3(',
+          '    softLightChannel(clamp(litColor.r, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.g, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(litColor.b, 0.0, 1.0), g)',
+          '  );',
+          '  vec3 finalCol = clamp(mix(litColor, grained, 0.055), 0.0, 1.0);',
+          '',
+          '  gl_FragColor = vec4(finalCol * alpha, alpha);',
+          '}'
+        ].join('\n');
+
+        const renderer = createTwoPassWebGLPlanet(size, fsAlbedo, fsShade, 'Planet of Randomness');
+        if (renderer) {
+          renderer.subtleHalo = true;
+        }
+        return renderer;
+      }
+
+      // Canvas 2D fallback (512x512 3D curl-advected fluid vortex texture + ImageData lighting)
+      function createPlanetOfRandomnessFallback(size) {
+        const rand = mulberry32(20260808);
+        const perm = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const t = p[i]; p[i] = p[j]; p[j] = t;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+        function hash(ix, iy, iz) {
+          return perm[(perm[(perm[ix & 255] + (iy & 255)) & 255] + (iz & 255)) & 255] * 0.00392156862745098;
+        }
+
+        function noise(x, y, z) {
+          const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+          const fx = x - ix, fy = y - iy, fz = z - iz;
+          const u = fx * fx * (3 - 2 * fx);
+          const v = fy * fy * (3 - 2 * fy);
+          const w = fz * fz * (3 - 2 * fz);
+          const n000 = hash(ix, iy, iz), n100 = hash(ix + 1, iy, iz);
+          const n010 = hash(ix, iy + 1, iz), n110 = hash(ix + 1, iy + 1, iz);
+          const n001 = hash(ix, iy, iz + 1), n101 = hash(ix + 1, iy, iz + 1);
+          const n011 = hash(ix, iy + 1, iz + 1), n111 = hash(ix + 1, iy + 1, iz + 1);
+          const nx00 = n000 + (n100 - n000) * u, nx10 = n010 + (n110 - n010) * u;
+          const nx01 = n001 + (n101 - n001) * u, nx11 = n011 + (n111 - n011) * u;
+          const nxy0 = nx00 + (nx10 - nx00) * v, nxy1 = nx01 + (nx11 - nx01) * v;
+          return nxy0 + (nxy1 - nxy0) * w;
+        }
+
+        function snoiseApprox(x, y, z) {
+          return noise(x, y, z) * 2.0 - 1.0;
+        }
+
+        function fbm(x, y, z, oct) {
+          let sum = 0, amp = 0.5, norm = 0, f = 1;
+          for (let i = 0; i < oct; i++) {
+            sum += amp * noise(x * f + i * 1.7, y * f - i * 1.3, z * f + i * 1.1);
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.05;
+          }
+          return sum / norm;
+        }
+
+        function curlStep(x, y, z, freq, sx, sy, sz, amp) {
+          const e = 0.06;
+          const qx = x * freq + sx, qy = y * freq + sy, qz = z * freq + sz;
+          const gx = (snoiseApprox(qx + e, qy, qz) - snoiseApprox(qx - e, qy, qz)) / (2 * e);
+          const gy = (snoiseApprox(qx, qy + e, qz) - snoiseApprox(qx, qy - e, qz)) / (2 * e);
+          const gz = (snoiseApprox(qx, qy, qz + e) - snoiseApprox(qx, qy, qz - e)) / (2 * e);
+          let cx = y * gz - z * gy;
+          let cy = z * gx - x * gz;
+          let cz = x * gy - y * gx;
+          const scale = 1 / (1 + Math.hypot(cx, cy, cz) * 0.45);
+          cx *= scale; cy *= scale; cz *= scale;
+          const tx = x + cx * amp;
+          const ty = y + cy * amp;
+          const tz = z + cz * amp;
+          const inv = 1 / (Math.hypot(tx, ty, tz) || 1);
+          return [tx * inv, ty * inv, tz * inv];
+        }
+
+        function smoothstep(e0, e1, x) {
+          const t = clamp((x - e0) / (e1 - e0), 0, 1);
+          return t * t * (3 - 2 * t);
+        }
+
+        function mixC(c0, c1, t) {
+          return [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+        }
+
+        const count = size * size;
+        const albR = new Float32Array(count);
+        const albG = new Float32Array(count);
+        const albB = new Float32Array(count);
+        const albA = new Float32Array(count);
+        const hMap = new Float32Array(count);
+        const grainArr = new Float32Array(count);
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = size;
+        outCanvas.height = size;
+        const octx = outCanvas.getContext('2d');
+        const outImg = octx.createImageData(size, size);
+        const outData = outImg.data;
+        const gRand = mulberry32(8082026);
+
+        const cAbyss = [0.020, 0.114, 0.055];
+        const cForest = [0.047, 0.239, 0.110];
+        const cJungle = [0.122, 0.478, 0.173];
+        const cChartreuse = [0.341, 0.722, 0.192];
+        const cLimeAccent = [0.620, 0.900, 0.245];
+        const cDeepBronze = [0.310, 0.165, 0.045];
+        const cBurntAmber = [0.561, 0.329, 0.086];
+        const cWarmOchre = [0.769, 0.498, 0.137];
+        const cGoldenRust = [0.855, 0.610, 0.210];
+
+        const half = size * 0.5;
+        const invR = 1 / half;
+        for (let py = 0; py < size; py++) {
+          const ny = (py + 0.5 - half) * invR;
+          for (let px = 0; px < size; px++) {
+            const nx = (px + 0.5 - half) * invR;
+            const r2 = nx * nx + ny * ny;
+            const idx = py * size + px;
+            const dist = Math.sqrt(r2);
+            const alpha = smoothstep(1.0, 0.990, dist);
+            if (alpha <= 0.001) {
+              albA[idx] = 0;
+              continue;
+            }
+            const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, r2)));
+            const p1 = curlStep(nx, ny, nz, 1.85, 1.7, -2.3, 0.9, 0.22);
+            const p2 = curlStep(p1[0], p1[1], p1[2], 4.10, -3.1, 4.2, -1.8, 0.12);
+            const p3 = curlStep(p2[0], p2[1], p2[2], 8.20, 5.3, -1.4, 3.7, 0.048);
+            const qx = fbm(p3[0] * 1.85 + 2.1, p3[1] * 1.85 - 1.3, p3[2] * 1.85 + 3.4, 3) - 0.5;
+            const qy = fbm(p3[0] * 1.85 - 4.2, p3[1] * 1.85 + 3.1, p3[2] * 1.85 - 1.7, 3) - 0.5;
+            const rx = fbm(p3[0] * 2.85 + qx * 0.95 + 6.3, p3[1] * 2.85 + qy * 0.95 - 2.1, p3[2] * 2.85 + 1.5, 3) - 0.5;
+            const ry = fbm(p3[0] * 2.85 + qx * 0.95 - 2.7, p3[1] * 2.85 + qy * 0.95 + 4.8, p3[2] * 2.85 + 3.2, 3) - 0.5;
+            const vortexField = fbm(p3[0] * 2.35 + rx * 0.92, p3[1] * 2.35 + ry * 0.92, p3[2] * 2.35 + qx * 0.45, 6);
+            const filament = Math.pow(Math.max(0, 1 - Math.abs(snoiseApprox(p3[0] * 3.85 + rx * 1.15, p3[1] * 3.85 + ry * 1.15, p3[2] * 3.85))), 2.5);
+            const trough = smoothstep(0.24, 0.76, fbm(p3[0] * 2.90 - rx * 0.80 + 4.1, p3[1] * 2.90 - ry * 0.80 - 1.9, p3[2] * 2.90 + 2.3, 3));
+            const curlDetail = clamp(vortexField * 0.66 + filament * 0.34, 0, 1);
+            const greenVal = clamp((curlDetail - 0.16) * 1.25 * (0.62 + 0.48 * trough), 0, 1);
+
+            const amberMacro = fbm(p1[0] * 1.45 + qx * 0.50 + 2.4, p1[1] * 1.45 + qy * 0.50 - 1.8, p1[2] * 1.45 + 1.1, 3);
+            const amberCurl = fbm(p2[0] * 3.10 + rx * 0.70 - 2.2, p2[1] * 3.10 + ry * 0.70 + 3.4, p2[2] * 3.10 + 2.7, 2);
+            const amberMask = smoothstep(0.46, 0.62, amberMacro * 0.76 + amberCurl * 0.24 + (filament - 0.38) * 0.08);
+
+            let greenCol = mixC(cAbyss, cForest, smoothstep(0.12, 0.34, greenVal));
+            greenCol = mixC(greenCol, cJungle, smoothstep(0.30, 0.54, greenVal));
+            greenCol = mixC(greenCol, cChartreuse, smoothstep(0.50, 0.76, greenVal));
+            greenCol = mixC(greenCol, cLimeAccent, smoothstep(0.72, 0.95, greenVal) * 0.72 + filament * 0.12);
+
+            const amberTone = clamp(greenVal * 0.58 + amberCurl * 0.42, 0, 1);
+            let amberCol = mixC(cDeepBronze, cBurntAmber, smoothstep(0.16, 0.42, amberTone));
+            amberCol = mixC(amberCol, cWarmOchre, smoothstep(0.40, 0.68, amberTone));
+            amberCol = mixC(amberCol, cGoldenRust, smoothstep(0.66, 0.94, amberTone));
+
+            const col = mixC(greenCol, amberCol, amberMask * (0.92 - 0.22 * (1 - trough)));
+            albR[idx] = clamp(col[0], 0, 1);
+            albG[idx] = clamp(col[1], 0, 1);
+            albB[idx] = clamp(col[2], 0, 1);
+            albA[idx] = alpha;
+            hMap[idx] = clamp(0.12 + greenVal * 0.76 + filament * 0.12, 0.02, 0.98);
+            grainArr[idx] = (gRand() + gRand() - 1.0) * 0.016;
+          }
+        }
+
+        let lastUx = NaN, lastUy = NaN;
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) return;
+          lastUx = ux; lastUy = uy;
+          const lz = 0.44;
+          const lLen = Math.hypot(ux, uy, lz) || 1;
+          const lx = ux / lLen, ly = uy / lLen, lnZ = lz / lLen;
+
+          for (let py = 0; py < size; py++) {
+            const ny = (py + 0.5 - half) * invR;
+            const yU = py > 0 ? py - 1 : 0;
+            const yD = py < size - 1 ? py + 1 : size - 1;
+            for (let px = 0; px < size; px++) {
+              const idx = py * size + px;
+              const o = idx * 4;
+              const alpha = albA[idx];
+              if (alpha <= 0) {
+                outData[o + 3] = 0;
+                continue;
+              }
+              const xL = px > 0 ? px - 1 : 0;
+              const xR = px < size - 1 ? px + 1 : size - 1;
+              const nx = (px + 0.5 - half) * invR;
+              const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
+              const edgeAtten = smoothstep(0.05, 0.35, nz);
+              const dHdx = clamp((hMap[py * size + xR] - hMap[py * size + xL]) * 1.4, -0.30, 0.30) * edgeAtten;
+              const dHdy = clamp((hMap[yD * size + px] - hMap[yU * size + px]) * 1.4, -0.30, 0.30) * edgeAtten;
+              let pnx = nx - dHdx, pny = ny - dHdy, pnz = nz;
+              const pnLen = Math.hypot(pnx, pny, pnz) || 1;
+              pnx /= pnLen; pny /= pnLen; pnz /= pnLen;
+
+              const ndl = pnx * lx + pny * ly + pnz * lnZ;
+              const ndlGeom = nx * lx + ny * ly + nz * lnZ;
+              const diff = smoothstep(-0.22, 0.88, ndl * 0.72 + ndlGeom * 0.28);
+              const term = smoothstep(-0.42, 0.32, ndlGeom);
+              const shade = 0.07 + 0.97 * term;
+              const fres = Math.pow(clamp(1 - nz, 0, 1), 2.7);
+              const limb = Math.pow(clamp(1 - nz, 0, 1), 5.2);
+              const sunRim = smoothstep(-0.24, 0.60, ndlGeom);
+              const g = grainArr[idx];
+
+              const cr = clamp(((0.010 + albR[idx] * 0.14) * (1 - diff) + albR[idx] * diff * 1.02) * shade + (0.718 * fres * 0.60 + 0.847 * limb * 0.68) * sunRim + g, 0, 1);
+              const cg = clamp(((0.044 + albG[idx] * 0.14) * (1 - diff) + albG[idx] * diff * 1.04) * shade + (0.969 * fres * 0.60 + 1.000 * limb * 0.68) * sunRim + g, 0, 1);
+              const cb = clamp(((0.022 + albB[idx] * 0.14) * (1 - diff) + albB[idx] * diff * 0.94) * shade + (0.282 * fres * 0.60 + 0.439 * limb * 0.68) * sunRim + g, 0, 1);
+              outData[o] = Math.round(cr * 255);
+              outData[o + 1] = Math.round(cg * 255);
+              outData[o + 2] = Math.round(cb * 255);
+              outData[o + 3] = Math.round(alpha * 255);
+            }
+          }
+          octx.putImageData(outImg, 0, 0);
+        }
+
+        render(-0.68, -0.73);
+        return { canvas: outCanvas, render, subtleHalo: true };
+      }
+
+      function createPlanetOfRandomnessRenderer(size) {
+        try {
+          const webgl = createPlanetOfRandomnessWebGL(size);
+          if (webgl) {
+            webgl.subtleHalo = true;
+            return webgl;
+          }
+        } catch (err) {
+          console.warn('WebGL unavailable for Planet of Randomness, using Canvas fallback:', err);
+        }
+        return createPlanetOfRandomnessFallback(512);
+      }
+
+      // ------------------------------------------------------------------
+      // Dedicated WebGL 1.0 2-FBO Shader Renderer — Planet of Travel (Earth)
+      // Pass 1A (surfaceTex): 3D spherical bathymetry, domain-warped 7-octave
+      //         continents, latitude/moisture biomes, ridges & polar ice caps.
+      // Pass 1B (metaTex): Translucent swirling trade-wind clouds + cyclones,
+      //         landMask, subtle coastal city lights, and iceMask.
+      // Pass 2: Land-only bump relief, smooth ocean specular sheen, directional
+      //         cloud shadows, night-side city pinpricks, blue Fresnel & grain.
+      // ------------------------------------------------------------------
+      function createPlanetOfTravelWebGL(size) {
+        const glCanvas = document.createElement('canvas');
+        glCanvas.width = size;
+        glCanvas.height = size;
+        const opts = {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true
+        };
+        const gl = glCanvas.getContext('webgl', opts) || glCanvas.getContext('experimental-webgl', opts);
+        if (!gl) return null;
+
+        function compileShader(type, src) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            console.error('Planet of Travel shader error:', gl.getShaderInfoLog(sh));
+            gl.deleteShader(sh);
+            return null;
+          }
+          return sh;
+        }
+
+        function createProgram(vsSrc, fsSrc) {
+          const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+          const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+          if (!vs || !fs) return null;
+          const prog = gl.createProgram();
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            console.error('Planet of Travel program link error:', gl.getProgramInfoLog(prog));
+            gl.deleteProgram(prog);
+            return null;
+          }
+          return prog;
+        }
+
+        function createTargetTex() {
+          const tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          const fbo = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+            console.error('Planet of Travel FBO incomplete');
+            return null;
+          }
+          return { tex, fbo };
+        }
+
+        const vsSource = [
+          'attribute vec2 aPos;',
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vUv = aPos * 0.5 + 0.5;',
+          '  gl_Position = vec4(aPos, 0.0, 1.0);',
+          '}'
+        ].join('\n');
+
+        const sharedTerrainGLSL = [
+          'vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }',
+          'vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }',
+          'vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }',
+          '',
+          'float snoise(vec3 v) {',
+          '  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);',
+          '  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);',
+          '  vec3 i = floor(v + dot(v, C.yyy));',
+          '  vec3 x0 = v - i + dot(i, C.xxx);',
+          '  vec3 g = step(x0.yzx, x0.xyz);',
+          '  vec3 l = 1.0 - g;',
+          '  vec3 i1 = min(g.xyz, l.zxy);',
+          '  vec3 i2 = max(g.xyz, l.zxy);',
+          '  vec3 x1 = x0 - i1 + C.xxx;',
+          '  vec3 x2 = x0 - i2 + C.yyy;',
+          '  vec3 x3 = x0 - D.yyy;',
+          '  i = mod289(i);',
+          '  vec4 p = permute(permute(permute(',
+          '    i.z + vec4(0.0, i1.z, i2.z, 1.0))',
+          '    + i.y + vec4(0.0, i1.y, i2.y, 1.0))',
+          '    + i.x + vec4(0.0, i1.x, i2.x, 1.0));',
+          '  float n_ = 0.142857142857;',
+          '  vec3 ns = n_ * D.wyz - D.xzx;',
+          '  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);',
+          '  vec4 x_ = floor(j * ns.z);',
+          '  vec4 y_ = floor(j - 7.0 * x_);',
+          '  vec4 x = x_ * ns.x + ns.yyyy;',
+          '  vec4 y = y_ * ns.x + ns.yyyy;',
+          '  vec4 h = 1.0 - abs(x) - abs(y);',
+          '  vec4 b0 = vec4(x.xy, y.xy);',
+          '  vec4 b1 = vec4(x.zw, y.zw);',
+          '  vec4 s0 = floor(b0) * 2.0 + 1.0;',
+          '  vec4 s1 = floor(b1) * 2.0 + 1.0;',
+          '  vec4 sh = -step(h, vec4(0.0));',
+          '  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;',
+          '  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;',
+          '  vec3 p0 = vec3(a0.xy, h.x);',
+          '  vec3 p1 = vec3(a0.zw, h.y);',
+          '  vec3 p2 = vec3(a1.xy, h.z);',
+          '  vec3 p3 = vec3(a1.zw, h.w);',
+          '  vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));',
+          '  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;',
+          '  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);',
+          '  m = m * m;',
+          '  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));',
+          '}',
+          '',
+          'vec3 rotOct(vec3 p) {',
+          '  vec3 a = vec3(0.80 * p.x + 0.60 * p.y, -0.60 * p.x + 0.80 * p.y, p.z);',
+          '  return vec3(a.x, 0.80 * a.y + 0.60 * a.z, -0.60 * a.y + 0.80 * a.z);',
+          '}',
+          '',
+          'float fbm3(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 3; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.06 + vec3(1.7, -1.3, 1.1);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float fbm6(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 6; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.05 + vec3(2.3, -1.7, 1.1);',
+          '    amp *= 0.49;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float fbm7(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 7; i++) {',
+          '    sum += amp * (snoise(p) * 0.5 + 0.5);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.07 + vec3(1.9, -1.1, 1.4);',
+          '    amp *= 0.49;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'float ridged4(vec3 p) {',
+          '  float sum = 0.0;',
+          '  float amp = 0.5;',
+          '  float norm = 0.0;',
+          '  for (int i = 0; i < 4; i++) {',
+          '    float n = 1.0 - abs(snoise(p));',
+          '    sum += amp * (n * n);',
+          '    norm += amp;',
+          '    p = rotOct(p) * 2.12 + vec3(3.1, -2.3, 1.7);',
+          '    amp *= 0.5;',
+          '  }',
+          '  return sum / norm;',
+          '}',
+          '',
+          'vec3 tiltEarth(vec3 P) {',
+          '  // Gentle ~14 deg axial tilt + slight roll so both polar caps read naturally',
+          '  float cz = cos(0.24), sz = sin(0.24);',
+          '  vec3 p1 = vec3(P.x * cz - P.y * sz, P.x * sz + P.y * cz, P.z);',
+          '  float cx = cos(-0.14), sx = sin(-0.14);',
+          '  vec3 p2 = vec3(p1.x, p1.y * cx - p1.z * sx, p1.y * sx + p1.z * cx);',
+          '  // Subtle longitude rotation for balanced hero continents (~32% land)',
+          '  float cy = cos(0.58), sy = sin(0.58);',
+          '  return normalize(vec3(p2.x * cy + p2.z * sy, p2.y, -p2.x * sy + p2.z * cy));',
+          '}',
+          '',
+          'vec3 sampleTerrain(vec3 Ptilt) {',
+          '  // Returns vec3(rawElev, landMask, iceMask)',
+          '  vec3 w1 = vec3(',
+          '    fbm3(Ptilt * 1.45 + vec3( 1.2, -2.4,  0.8)),',
+          '    fbm3(Ptilt * 1.45 + vec3(-3.1,  1.9,  2.2)),',
+          '    fbm3(Ptilt * 1.45 + vec3( 2.4,  0.7, -3.3))',
+          '  ) - 0.5;',
+          '  vec3 w2 = vec3(',
+          '    fbm3(Ptilt * 2.75 + w1 * 0.62 + vec3( 4.1, -1.2,  2.6)),',
+          '    fbm3(Ptilt * 2.75 + w1 * 0.62 + vec3(-2.3,  3.5, -1.8)),',
+          '    fbm3(Ptilt * 2.75 + w1 * 0.62 + vec3( 1.7, -3.2,  1.4))',
+          '  ) - 0.5;',
+          '  vec3 pw = Ptilt + w1 * 0.34 + w2 * 0.14;',
+          '  float base = fbm7(pw * 1.85 + vec3(2.8, -1.4, 3.6));',
+          '  float macro = fbm3(Ptilt * 0.95 + vec3(-1.3, 2.2, 0.7));',
+          '  float islands = fbm3(pw * 5.80 + vec3(7.1, -4.3, 2.9));',
+          '  float raw = base * 0.68 + macro * 0.24 + (islands - 0.5) * 0.13;',
+          '  // Subtle equatorial framing so sprawling continents + open oceans read cleanly',
+          '  float seaLevel = 0.518;',
+          '  float rawElev = raw - seaLevel;',
+          '  float landMask = smoothstep(-0.004, 0.008, rawElev);',
+          '  // Noise-eroded polar ice caps at both north and south poles',
+          '  float absLat = abs(Ptilt.y);',
+          '  float polarNoise = fbm3(Ptilt * 4.6 + w1 * 0.75 + vec3(5.2, -1.1, 3.4));',
+          '  float poleEdge = 0.805 + (polarNoise - 0.5) * 0.155 - landMask * 0.048;',
+          '  float iceMask = smoothstep(poleEdge - 0.018, poleEdge + 0.024, absLat);',
+          '  return vec3(rawElev, landMask, iceMask);',
+          '}'
+        ].join('\n');
+
+        const fsSurface = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          sharedTerrainGLSL,
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  if (r2 > 1.03) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec3 P = normalize(vec3(nx, ny, nz));',
+          '  vec3 Pt = tiltEarth(P);',
+          '  vec3 ter = sampleTerrain(Pt);',
+          '  float rawElev = ter.x;',
+          '  float landMask = ter.y;',
+          '  float iceMask = ter.z;',
+          '  float absLat = abs(Pt.y);',
+          '',
+          '  // Authentic Earth ocean bathymetry',
+          '  float depth = clamp(-rawElev / 0.24, 0.0, 1.0);',
+          '  float shelfDetail = fbm3(Pt * 7.2 + vec3(1.9, -4.1, 2.7));',
+          '  float oceanT = clamp(depth * 0.86 + (shelfDetail - 0.5) * 0.18, 0.0, 1.0);',
+          '  vec3 cAbyss     = vec3(0.027, 0.114, 0.271); // #071d45',
+          '  vec3 cCobalt    = vec3(0.055, 0.263, 0.541); // #0e438a',
+          '  vec3 cCerulean  = vec3(0.118, 0.588, 0.710); // #1e96b5',
+          '  vec3 cTurquoise = vec3(0.306, 0.824, 0.831); // #4ed2d4',
+          '  vec3 oceanCol = mix(cCobalt, cAbyss, smoothstep(0.30, 0.92, oceanT));',
+          '  oceanCol = mix(cCerulean, oceanCol, smoothstep(0.05, 0.34, depth));',
+          '  float shelfGlow = (1.0 - smoothstep(0.0, 0.11, depth)) * (0.50 + 0.50 * shelfDetail);',
+          '  oceanCol = mix(oceanCol, cTurquoise, shelfGlow * 0.56);',
+          '',
+          '  // Land elevation, mountain ridges & biomes',
+          '  float landElev = clamp(rawElev / 0.25, 0.0, 1.0);',
+          '  float ridgeField = ridged4(Pt * 6.4 + vec3(-2.1, 3.3, 1.5));',
+          '  float mtnMask = smoothstep(0.50, 0.82, ridgeField * 0.65 + landElev * 0.55) * smoothstep(0.03, 0.16, landElev);',
+          '  float moistBase = fbm6(Pt * 2.85 + vec3(-4.2, 2.7, 1.9));',
+          '  float microTex = fbm3(Pt * 14.0 + vec3(3.3, -1.7, 5.1));',
+          '  // Equatorial wet belt + subtropical arid bands + temperate moisture',
+          '  float eqWet = exp(-pow(absLat / 0.22, 2.0)) * 0.34;',
+          '  float subArid = exp(-pow((absLat - 0.34) / 0.14, 2.0)) * 0.46;',
+          '  float moisture = clamp(moistBase + eqWet - subArid + (microTex - 0.5) * 0.12, 0.0, 1.0);',
+          '',
+          '  vec3 cForest = vec3(0.141, 0.349, 0.173); // #24592c',
+          '  vec3 cEmerald = vec3(0.259, 0.498, 0.231); // #427f3b',
+          '  vec3 cOlive  = vec3(0.431, 0.490, 0.259); // #6e7d42',
+          '  vec3 cOchre  = vec3(0.745, 0.616, 0.420); // #be9d6b',
+          '  vec3 cSand   = vec3(0.847, 0.745, 0.561); // #d8be8f',
+          '  vec3 cSlate  = vec3(0.431, 0.420, 0.408); // #6e6b68',
+          '  vec3 cIce    = vec3(0.914, 0.949, 0.973); // #e9f2f8',
+          '',
+          '  vec3 vegCol = mix(cOlive, cEmerald, smoothstep(0.32, 0.64, moisture));',
+          '  vegCol = mix(vegCol, cForest, smoothstep(0.58, 0.88, moisture) * (0.55 + 0.45 * (1.0 - absLat)));',
+          '  vec3 desertCol = mix(cOchre, cSand, smoothstep(0.08, 0.38, 0.42 - moisture + microTex * 0.25));',
+          '  float aridMask = smoothstep(0.44, 0.18, moisture) * (1.0 - smoothstep(0.54, 0.76, absLat));',
+          '  vec3 landCol = mix(vegCol, desertCol, aridMask);',
+          '  // Subtle coastal sandy beaches & high-latitude tundra olive',
+          '  landCol = mix(landCol, cOchre, (1.0 - smoothstep(0.0, 0.04, landElev)) * 0.26);',
+          '  landCol = mix(landCol, cOlive * 0.92, smoothstep(0.58, 0.80, absLat) * 0.35);',
+          '  // Dark slate-gray rocky mountain ridges with faint snow-dusted peaks',
+          '  landCol = mix(landCol, cSlate * (0.76 + 0.36 * microTex), mtnMask * 0.82);',
+          '  float snowPeak = smoothstep(0.68, 0.94, ridgeField * 0.55 + landElev * 0.65) * smoothstep(0.20, 0.46, mtnMask + absLat * 0.32);',
+          '  landCol = mix(landCol, cIce, snowPeak * 0.86);',
+          '  // Subtle micro-variation so land feels richly textured',
+          '  landCol *= (0.90 + 0.20 * microTex);',
+          '',
+          '  vec3 surfCol = mix(oceanCol, landCol, landMask);',
+          '  // Crisp polar ice caps blending over ocean & polar land',
+          '  vec3 iceCol = mix(vec3(0.84, 0.90, 0.95), cIce, smoothstep(0.25, 0.78, microTex));',
+          '  surfCol = mix(surfCol, iceCol, iceMask);',
+          '',
+          '  // Height map: strictly flat (0.0) on oceans so water stays glossy & smooth',
+          '  float hLand = clamp(0.14 + landElev * 0.46 + mtnMask * 0.40 + microTex * 0.08, 0.10, 1.0);',
+          '  float hOut = hLand * landMask * (1.0 - iceMask * 0.65);',
+          '  gl_FragColor = vec4(clamp(surfCol, 0.0, 1.0), hOut);',
+          '}'
+        ].join('\n');
+
+        const fsMeta = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          sharedTerrainGLSL,
+          '',
+          'float hash31(vec3 p) {',
+          '  p = fract(p * 0.1031);',
+          '  p += dot(p, p.yzx + 33.33);',
+          '  return fract((p.x + p.y) * p.z);',
+          '}',
+          '',
+          'float cycloneSwirl(vec3 p, vec3 center, float radius, float twist, float hand) {',
+          '  vec3 d = p - center;',
+          '  // Tangent basis around cyclone center',
+          '  vec3 t1 = normalize(cross(vec3(0.0, 1.0, 0.0), center));',
+          '  vec3 t2 = normalize(cross(center, t1));',
+          '  float u = dot(d, t1);',
+          '  float v = dot(d, t2);',
+          '  float dist = sqrt(u * u + v * v);',
+          '  if (dist > radius * 1.45 || dot(p, center) < 0.25) return 0.0;',
+          '  float rNorm = dist / radius;',
+          '  float ang = atan(v, u) + hand * twist * pow(max(0.0, 1.35 - rNorm), 1.65);',
+          '  float arms = pow(0.5 + 0.5 * sin(ang * 2.0 + rNorm * 5.2), 1.85);',
+          '  float armBreak = fbm3(p * 9.5 + vec3(u * 3.0, v * 3.0, 2.4));',
+          '  float env = smoothstep(1.30, 0.24, rNorm) * smoothstep(0.025, 0.12, rNorm);',
+          '  return env * arms * smoothstep(0.30, 0.76, armBreak);',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  if (r2 > 1.03) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec3 P = normalize(vec3(nx, ny, nz));',
+          '  vec3 Pt = tiltEarth(P);',
+          '  vec3 ter = sampleTerrain(Pt);',
+          '  float rawElev = ter.x;',
+          '  float landMask = ter.y;',
+          '  float iceMask = ter.z;',
+          '',
+          '  // Separate translucent swirling cloud layer (~35-45% coverage)',
+          '  // Zonally stretched coordinates evoke global trade-wind streaks',
+          '  vec3 pCloud = vec3(Pt.x * 0.78, Pt.y * 1.62, Pt.z * 0.78);',
+          '  vec3 cw1 = vec3(',
+          '    fbm3(pCloud * 1.75 + vec3( 3.7, -1.5,  2.1)),',
+          '    fbm3(pCloud * 1.75 + vec3(-2.4,  4.1, -0.9)),',
+          '    fbm3(pCloud * 1.75 + vec3( 1.3, -2.8,  3.9))',
+          '  ) - 0.5;',
+          '  vec3 cw2 = vec3(',
+          '    fbm3(pCloud * 3.80 + cw1 * 0.85 + vec3(-1.8,  2.6,  4.2)),',
+          '    fbm3(pCloud * 3.80 + cw1 * 0.85 + vec3( 4.3, -1.7, -2.1)),',
+          '    fbm3(pCloud * 3.80 + cw1 * 0.85 + vec3(-3.2, -0.8,  1.6))',
+          '  ) - 0.5;',
+          '  float wispMain = fbm6(pCloud * 2.45 + cw1 * 0.68 + cw2 * 0.24 + vec3(8.1, -2.3, 4.7));',
+          '  float streak = fbm3(vec3(Pt.x * 1.25, Pt.y * 4.80, Pt.z * 1.25) + cw1 * 0.90 + vec3(1.4, 5.2, -3.1));',
+          '  float cloudRaw = wispMain * 0.72 + streak * 0.28;',
+          '  // Trade-wind / ITCZ modulation keeps subtropical skies clearer so continents read',
+          '  float absLat = abs(Pt.y);',
+          '  float bandBoost = 0.045 * exp(-pow(absLat / 0.14, 2.0)) - 0.040 * exp(-pow((absLat - 0.34) / 0.14, 2.0)) + 0.050 * exp(-pow((absLat - 0.60) / 0.14, 2.0));',
+          '  float clouds = smoothstep(0.485, 0.715, cloudRaw + bandBoost);',
+          '  // Delicate spiraling cyclones on the front hemisphere',
+          '  float cyc1 = cycloneSwirl(P, normalize(vec3( 0.30, -0.22, 0.92)), 0.34, 4.6,  1.0);',
+          '  float cyc2 = cycloneSwirl(P, normalize(vec3(-0.46,  0.34, 0.82)), 0.25, 4.1, -1.0);',
+          '  clouds = clamp(clouds + (cyc1 * 0.72 + cyc2 * 0.56) * (1.0 - clouds * 0.45), 0.0, 0.94);',
+          '',
+          '  // Ultra-subtle coastal/lowland city-light clusters for night side only',
+          '  float coastal = smoothstep(0.085, 0.002, rawElev) * landMask * (1.0 - iceMask);',
+          '  float lowLand = smoothstep(0.11, 0.015, rawElev) * landMask * (1.0 - iceMask) * (1.0 - smoothstep(0.58, 0.76, absLat));',
+          '  float clusterNoise = fbm3(Pt * 7.8 + vec3(6.4, -3.2, 1.9));',
+          '  float clusterMask = smoothstep(0.50, 0.72, clusterNoise) * clamp(coastal * 1.25 + lowLand * 0.45, 0.0, 1.0);',
+          '  vec3 gridP = Pt * 92.0;',
+          '  vec3 cell = floor(gridP);',
+          '  vec3 fCell = fract(gridP) - 0.5;',
+          '  float h1 = hash31(cell);',
+          '  float h2 = hash31(cell + vec3(19.7, 43.1, 7.3));',
+          '  float dotDist = length(fCell - (vec3(h1, h2, hash31(cell + 5.9)) - 0.5) * 0.55);',
+          '  float pinpoint = smoothstep(0.34, 0.04, dotDist) * step(0.56, h1);',
+          '  float cityLights = clamp(clusterMask * pinpoint * 1.35, 0.0, 1.0);',
+          '',
+          '  gl_FragColor = vec4(clouds, landMask, cityLights, iceMask);',
+          '}'
+        ].join('\n');
+
+        const fsShade = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          'uniform sampler2D uSurface;',
+          'uniform sampler2D uMeta;',
+          'uniform vec2 uLightDir;',
+          'uniform float uTexel;',
+          '',
+          'float hash12(vec2 p) {',
+          '  vec3 p3 = fract(vec3(p.xyx) * 0.1031);',
+          '  p3 += dot(p3, p3.yzx + 33.33);',
+          '  return fract((p3.x + p3.y) * p3.z);',
+          '}',
+          '',
+          'float softLightChannel(float base, float blend) {',
+          '  return (blend < 0.5)',
+          '    ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend))',
+          '    : (sqrt(max(0.0, base)) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  float dist = sqrt(r2);',
+          '  float alpha = smoothstep(1.0, 0.992, dist);',
+          '  if (alpha <= 0.001) {',
+          '    gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);',
+          '    return;',
+          '  }',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  vec4 surfData = texture2D(uSurface, vUv);',
+          '  vec4 metaData = texture2D(uMeta, vUv);',
+          '  vec3 surfAlbedo = surfData.rgb;',
+          '  float hC = surfData.a;',
+          '  float clouds = metaData.r;',
+          '  float landMask = metaData.g;',
+          '  float cityLights = metaData.b;',
+          '  float iceMask = metaData.a;',
+          '  float oceanMask = clamp((1.0 - landMask) * (1.0 - iceMask), 0.0, 1.0);',
+          '',
+          '  // Perturb normals ONLY on landmasses/mountains; keep oceans smooth for glossy glint',
+          '  float hL = texture2D(uSurface, vUv + vec2(-uTexel, 0.0)).a;',
+          '  float hR = texture2D(uSurface, vUv + vec2( uTexel, 0.0)).a;',
+          '  float hD = texture2D(uSurface, vUv + vec2(0.0, -uTexel)).a;',
+          '  float hU = texture2D(uSurface, vUv + vec2(0.0,  uTexel)).a;',
+          '  float dHdx = clamp((hR - hL) * 2.25, -0.34, 0.34);',
+          '  float dHdy = clamp((hD - hU) * 2.25, -0.34, 0.34);',
+          '  float edgeAtten = smoothstep(0.05, 0.35, nz) * landMask;',
+          '  vec3 Ngeom = normalize(vec3(nx, ny, nz));',
+          '  vec3 Nland = normalize(vec3(nx - dHdx * edgeAtten, ny - dHdy * edgeAtten, nz));',
+          '  vec3 N = normalize(mix(Ngeom, Nland, landMask));',
+          '',
+          '  // Subtle ambient occlusion in mountain creases',
+          '  float hAvg = (hL + hR + hD + hU) * 0.25;',
+          '  float ao = mix(1.0, clamp(1.0 + (hC - hAvg) * 1.6, 0.84, 1.06), landMask);',
+          '',
+          '  // Directional sun lighting relative to central sun',
+          '  vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 0.44));',
+          '  vec3 V = vec3(0.0, 0.0, 1.0);',
+          '  vec3 H = normalize(L + V);',
+          '  float ndl = dot(N, L);',
+          '  float ndlGeom = dot(Ngeom, L);',
+          '  float diff = smoothstep(-0.18, 0.90, mix(ndlGeom, ndl, 0.65));',
+          '  float term = smoothstep(-0.36, 0.30, ndlGeom);',
+          '',
+          '  // Tiny soft offset cloud shadow onto surface below (UV y inverted vs screen ny)',
+          '  vec2 shadowUv = clamp(vUv + vec2(uLightDir.x, -uLightDir.y) * uTexel * 5.0 * (0.45 + 0.55 * nz), 0.0, 1.0);',
+          '  float cloudShadowSrc = texture2D(uMeta, shadowUv).r;',
+          '  float cloudShadow = 1.0 - smoothstep(0.18, 0.82, cloudShadowSrc) * 0.34 * term;',
+          '',
+          '  // Deep midnight-blue/charcoal night side grading into sunlit Earth surface',
+          '  vec3 shadowTint = vec3(0.014, 0.028, 0.058);',
+          '  vec3 sunTint = vec3(1.02, 1.01, 0.98);',
+          '  vec3 litSurf = mix(shadowTint + surfAlbedo * 0.09, surfAlbedo * sunTint * ao, diff);',
+          '  litSurf *= (0.08 + 0.94 * term) * cloudShadow;',
+          '',
+          '  // Soft, broad solar specular sheen on smooth oceans (land stays matte)',
+          '  float ndh = max(0.0, dot(Ngeom, H));',
+          '  float oceanSpecBroad = pow(ndh, 16.0) * 0.28;',
+          '  float oceanSpecCore = pow(ndh, 54.0) * 0.32;',
+          '  float specVis = oceanMask * smoothstep(-0.08, 0.42, ndlGeom) * cloudShadow;',
+          '  litSurf += vec3(0.78, 0.91, 1.00) * (oceanSpecBroad + oceanSpecCore) * specVis;',
+          '',
+          '  // Faint, ultra-subtle warm pale-gold/amber city lights on the shadowed night side',
+          '  float nightMask = smoothstep(0.08, -0.22, ndlGeom);',
+          '  float cityVis = cityLights * nightMask * (1.0 - clouds * 0.72);',
+          '  litSurf += vec3(1.00, 0.80, 0.42) * cityVis * 0.92;',
+          '',
+          '  // Translucent swirling cloud layer composited over surface & ocean specular',
+          '  float cloudDiff = smoothstep(-0.22, 0.72, ndlGeom);',
+          '  vec3 cloudSun = mix(vec3(0.914, 0.949, 0.973), vec3(1.0, 1.0, 1.0), smoothstep(0.35, 0.92, cloudDiff));',
+          '  vec3 cloudNight = vec3(0.032, 0.056, 0.102);',
+          '  vec3 cloudCol = mix(cloudNight, cloudSun, cloudDiff * (0.14 + 0.86 * term));',
+          '  float cloudAlpha = clamp(clouds * 0.82, 0.0, 0.82);',
+          '  vec3 composed = mix(litSurf, cloudCol, cloudAlpha);',
+          '',
+          '  // Thin luminous sky-blue / pale cerulean atmospheric Fresnel rim',
+          '  float fresnel = pow(clamp(1.0 - nz, 0.0, 1.0), 2.8);',
+          '  float limbTight = pow(clamp(1.0 - nz, 0.0, 1.0), 5.6);',
+          '  float sunRimMask = smoothstep(-0.28, 0.62, ndlGeom);',
+          '  composed += vec3(0.36, 0.74, 1.00) * fresnel * 0.56 * sunRimMask;',
+          '  composed += vec3(0.72, 0.91, 1.00) * limbTight * 0.64 * sunRimMask;',
+          '  composed += vec3(0.06, 0.18, 0.36) * fresnel * (1.0 - sunRimMask) * 0.16;',
+          '',
+          '  // Subtle cohesive film grain preserving crisp coastlines & clouds',
+          '  float g = 0.5 + (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + vec2(37.1, 23.9)) - 1.0) * 0.5;',
+          '  vec3 grained = vec3(',
+          '    softLightChannel(clamp(composed.r, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(composed.g, 0.0, 1.0), g),',
+          '    softLightChannel(clamp(composed.b, 0.0, 1.0), g)',
+          '  );',
+          '  vec3 finalCol = clamp(mix(composed, grained, 0.050), 0.0, 1.0);',
+          '',
+          '  gl_FragColor = vec4(finalCol * alpha, alpha);',
+          '}'
+        ].join('\n');
+
+        const surfProg = createProgram(vsSource, fsSurface);
+        const metaProg = createProgram(vsSource, fsMeta);
+        const shadeProg = createProgram(vsSource, fsShade);
+        if (!surfProg || !metaProg || !shadeProg) return null;
+
+        const quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+
+        const surfTarget = createTargetTex();
+        const metaTarget = createTargetTex();
+        if (!surfTarget || !metaTarget) return null;
+
+        // Pass 1A: Surface albedo + land height FBO (once)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, surfTarget.fbo);
+        gl.viewport(0, 0, size, size);
+        gl.disable(gl.BLEND);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(surfProg);
+        const aPosS = gl.getAttribLocation(surfProg, 'aPos');
+        gl.enableVertexAttribArray(aPosS);
+        gl.vertexAttribPointer(aPosS, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // Pass 1B: Clouds + landMask + cityLights + iceMask FBO (once)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, metaTarget.fbo);
+        gl.viewport(0, 0, size, size);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(metaProg);
+        const aPosM = gl.getAttribLocation(metaProg, 'aPos');
+        gl.enableVertexAttribArray(aPosM);
+        gl.vertexAttribPointer(aPosM, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // Prepare Pass 2
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(shadeProg);
+        const aPos2 = gl.getAttribLocation(shadeProg, 'aPos');
+        gl.enableVertexAttribArray(aPos2);
+        gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
+
+        const uSurface = gl.getUniformLocation(shadeProg, 'uSurface');
+        const uMeta = gl.getUniformLocation(shadeProg, 'uMeta');
+        const uLightDir = gl.getUniformLocation(shadeProg, 'uLightDir');
+        const uTexel = gl.getUniformLocation(shadeProg, 'uTexel');
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, surfTarget.tex);
+        gl.uniform1i(uSurface, 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, metaTarget.tex);
+        gl.uniform1i(uMeta, 1);
+        gl.uniform1f(uTexel, 1.0 / size);
+
+        let lastUx = NaN;
+        let lastUy = NaN;
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) return;
+          lastUx = ux;
+          lastUy = uy;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, size, size);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.useProgram(shadeProg);
+          gl.uniform2f(uLightDir, ux, uy);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        render(-0.68, -0.73);
+        return { canvas: glCanvas, render, subtleHalo: true };
+      }
+
+      // Canvas 2D fallback (512x512 3D spherical Earth texture + ImageData lighting)
+      function createPlanetOfTravelFallback(size) {
+        const rand = mulberry32(20260909);
+        const perm = new Uint8Array(512);
+        const p = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) p[i] = i;
+        for (let i = 255; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const t = p[i]; p[i] = p[j]; p[j] = t;
+        }
+        for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+        function hash(ix, iy, iz) {
+          return perm[(perm[(perm[ix & 255] + (iy & 255)) & 255] + (iz & 255)) & 255] * 0.00392156862745098;
+        }
+
+        function noise(x, y, z) {
+          const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+          const fx = x - ix, fy = y - iy, fz = z - iz;
+          const u = fx * fx * (3 - 2 * fx);
+          const v = fy * fy * (3 - 2 * fy);
+          const w = fz * fz * (3 - 2 * fz);
+          const n000 = hash(ix, iy, iz), n100 = hash(ix + 1, iy, iz);
+          const n010 = hash(ix, iy + 1, iz), n110 = hash(ix + 1, iy + 1, iz);
+          const n001 = hash(ix, iy, iz + 1), n101 = hash(ix + 1, iy, iz + 1);
+          const n011 = hash(ix, iy + 1, iz + 1), n111 = hash(ix + 1, iy + 1, iz + 1);
+          const nx00 = n000 + (n100 - n000) * u, nx10 = n010 + (n110 - n010) * u;
+          const nx01 = n001 + (n101 - n001) * u, nx11 = n011 + (n111 - n011) * u;
+          const nxy0 = nx00 + (nx10 - nx00) * v, nxy1 = nx01 + (nx11 - nx01) * v;
+          return nxy0 + (nxy1 - nxy0) * w;
+        }
+
+        function fbm(x, y, z, oct) {
+          let sum = 0, amp = 0.5, norm = 0, f = 1;
+          for (let i = 0; i < oct; i++) {
+            sum += amp * noise(x * f + i * 1.9, y * f - i * 1.3, z * f + i * 1.1);
+            norm += amp;
+            amp *= 0.49;
+            f *= 2.06;
+          }
+          return sum / norm;
+        }
+
+        function ridged(x, y, z, oct) {
+          let sum = 0, amp = 0.5, norm = 0, f = 1;
+          for (let i = 0; i < oct; i++) {
+            const n = 1 - Math.abs(noise(x * f - i * 2.1, y * f + i * 1.7, z * f + i * 1.3) * 2 - 1);
+            sum += amp * n * n;
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.1;
+          }
+          return sum / norm;
+        }
+
+        function smoothstep(e0, e1, x) {
+          const t = clamp((x - e0) / (e1 - e0), 0, 1);
+          return t * t * (3 - 2 * t);
+        }
+
+        function mixC(c0, c1, t) {
+          return [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+        }
+
+        function tilt(nx, ny, nz) {
+          const cz = Math.cos(0.24), sz = Math.sin(0.24);
+          const x1 = nx * cz - ny * sz, y1 = nx * sz + ny * cz, z1 = nz;
+          const cx = Math.cos(-0.14), sx = Math.sin(-0.14);
+          const y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx;
+          const cy = Math.cos(0.58), sy = Math.sin(0.58);
+          const tx = x1 * cy + z2 * sy, ty = y2, tz = -x1 * sy + z2 * cy;
+          const inv = 1 / (Math.hypot(tx, ty, tz) || 1);
+          return [tx * inv, ty * inv, tz * inv];
+        }
+
+        function hash3(ix, iy, iz) {
+          let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 2147483647);
+          h = (h ^ (h >>> 13)) >>> 0;
+          h = Math.imul(h, 1274126177) >>> 0;
+          return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+        }
+
+        const count = size * size;
+        const surfR = new Float32Array(count);
+        const surfG = new Float32Array(count);
+        const surfB = new Float32Array(count);
+        const alphaArr = new Float32Array(count);
+        const hMap = new Float32Array(count);
+        const cloudArr = new Float32Array(count);
+        const landArr = new Float32Array(count);
+        const iceArr = new Float32Array(count);
+        const cityArr = new Float32Array(count);
+        const grainArr = new Float32Array(count);
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = size;
+        outCanvas.height = size;
+        const octx = outCanvas.getContext('2d');
+        const outImg = octx.createImageData(size, size);
+        const outData = outImg.data;
+        const gRand = mulberry32(9092026);
+
+        const cAbyss = [0.027, 0.114, 0.271];
+        const cCobalt = [0.055, 0.263, 0.541];
+        const cCerulean = [0.118, 0.588, 0.710];
+        const cTurquoise = [0.306, 0.824, 0.831];
+        const cForest = [0.141, 0.349, 0.173];
+        const cEmerald = [0.259, 0.498, 0.231];
+        const cOlive = [0.431, 0.490, 0.259];
+        const cOchre = [0.745, 0.616, 0.420];
+        const cSand = [0.847, 0.745, 0.561];
+        const cSlate = [0.431, 0.420, 0.408];
+        const cIce = [0.914, 0.949, 0.973];
+
+        const c1Len = Math.hypot(0.30, -0.22, 0.92);
+        const cyc1 = [0.30 / c1Len, -0.22 / c1Len, 0.92 / c1Len];
+        const half = size * 0.5;
+        const invR = 1 / half;
+
+        for (let py = 0; py < size; py++) {
+          const ny = (py + 0.5 - half) * invR;
+          for (let px = 0; px < size; px++) {
+            const nx = (px + 0.5 - half) * invR;
+            const r2 = nx * nx + ny * ny;
+            const idx = py * size + px;
+            const dist = Math.sqrt(r2);
+            const alpha = smoothstep(1.0, 0.990, dist);
+            if (alpha <= 0.001) {
+              alphaArr[idx] = 0;
+              continue;
+            }
+            const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, r2)));
+            const pt = tilt(nx, ny, nz);
+            const ptx = pt[0], pty = pt[1], ptz = pt[2];
+
+            const wx = fbm(ptx * 1.45 + 1.2, pty * 1.45 - 2.4, ptz * 1.45 + 0.8, 3) - 0.5;
+            const wy = fbm(ptx * 1.45 - 3.1, pty * 1.45 + 1.9, ptz * 1.45 + 2.2, 3) - 0.5;
+            const wz = fbm(ptx * 1.45 + 2.4, pty * 1.45 + 0.7, ptz * 1.45 - 3.3, 3) - 0.5;
+            const pwx = ptx + wx * 0.36, pwy = pty + wy * 0.36, pwz = ptz + wz * 0.36;
+
+            const base = fbm(pwx * 1.85 + 2.8, pwy * 1.85 - 1.4, pwz * 1.85 + 3.6, 6);
+            const macro = fbm(ptx * 0.95 - 1.3, pty * 0.95 + 2.2, ptz * 0.95 + 0.7, 3);
+            const islands = fbm(pwx * 5.6 + 7.1, pwy * 5.6 - 4.3, pwz * 5.6 + 2.9, 2);
+            const rawElev = base * 0.68 + macro * 0.24 + (islands - 0.5) * 0.12 - 0.515;
+            const landMask = smoothstep(-0.004, 0.009, rawElev);
+            const absLat = Math.abs(pty);
+            const polarN = fbm(ptx * 4.5 + wx * 0.7 + 5.2, pty * 4.5 - 1.1, ptz * 4.5 + 3.4, 3);
+            const poleEdge = 0.80 + (polarN - 0.5) * 0.15 - landMask * 0.045;
+            const iceMask = smoothstep(poleEdge - 0.018, poleEdge + 0.024, absLat);
+
+            // Ocean bathymetry
+            const depth = clamp(-rawElev / 0.22, 0, 1);
+            const shelfD = fbm(ptx * 6.8 + 1.9, pty * 6.8 - 4.1, ptz * 6.8 + 2.7, 2);
+            let oceanCol = mixC(cCobalt, cAbyss, smoothstep(0.28, 0.90, depth * 0.86 + (shelfD - 0.5) * 0.16));
+            oceanCol = mixC(cCerulean, oceanCol, smoothstep(0.05, 0.34, depth));
+            oceanCol = mixC(oceanCol, cTurquoise, (1 - smoothstep(0, 0.11, depth)) * (0.50 + 0.50 * shelfD) * 0.56);
+
+            // Land biomes
+            const landElev = clamp(rawElev / 0.24, 0, 1);
+            const ridgeF = ridged(ptx * 6.2 - 2.1, pty * 6.2 + 3.3, ptz * 6.2 + 1.5, 3);
+            const mtnMask = smoothstep(0.48, 0.82, ridgeF * 0.65 + landElev * 0.55) * smoothstep(0.03, 0.16, landElev);
+            const moistBase = fbm(ptx * 2.8 - 4.2, pty * 2.8 + 2.7, ptz * 2.8 + 1.9, 4);
+            const microTex = fbm(ptx * 12.0 + 3.3, pty * 12.0 - 1.7, ptz * 12.0 + 5.1, 2);
+            const eqWet = Math.exp(-Math.pow(absLat / 0.22, 2)) * 0.34;
+            const subArid = Math.exp(-Math.pow((absLat - 0.34) / 0.14, 2)) * 0.45;
+            const moisture = clamp(moistBase + eqWet - subArid + (microTex - 0.5) * 0.12, 0, 1);
+
+            let vegCol = mixC(cOlive, cEmerald, smoothstep(0.32, 0.64, moisture));
+            vegCol = mixC(vegCol, cForest, smoothstep(0.58, 0.88, moisture) * (0.55 + 0.45 * (1 - absLat)));
+            const desCol = mixC(cOchre, cSand, smoothstep(0.08, 0.38, 0.42 - moisture + microTex * 0.24));
+            const aridMask = smoothstep(0.44, 0.18, moisture) * (1 - smoothstep(0.54, 0.76, absLat));
+            let landCol = mixC(vegCol, desCol, aridMask);
+            landCol = mixC(landCol, cSlate, mtnMask * 0.80);
+            const snowPeak = smoothstep(0.68, 0.94, ridgeF * 0.55 + landElev * 0.65) * smoothstep(0.20, 0.46, mtnMask + absLat * 0.32);
+            landCol = mixC(landCol, cIce, snowPeak * 0.84);
+            const texMul = 0.90 + 0.20 * microTex;
+            landCol = [landCol[0] * texMul, landCol[1] * texMul, landCol[2] * texMul];
+
+            let col = mixC(oceanCol, landCol, landMask);
+            col = mixC(col, cIce, iceMask);
+
+            // Swirling clouds + delicate front cyclone
+            const cx = ptx * 0.78, cy = pty * 1.62, cz = ptz * 0.78;
+            const cw1 = fbm(cx * 1.75 + 3.7, cy * 1.75 - 1.5, cz * 1.75 + 2.1, 3) - 0.5;
+            const wisp = fbm(cx * 2.45 + cw1 * 0.85 + 8.1, cy * 2.45 - 2.3, cz * 2.45 + cw1 * 0.6 + 4.7, 5);
+            const streak = fbm(ptx * 1.25 + 1.4, pty * 4.8 + cw1 * 0.9 + 5.2, ptz * 1.25 - 3.1, 3);
+            let clouds = smoothstep(0.485, 0.715, wisp * 0.72 + streak * 0.28);
+            const dotC = nx * cyc1[0] + ny * cyc1[1] + nz * cyc1[2];
+            if (dotC > 0.35) {
+              const dx = nx - cyc1[0], dy = ny - cyc1[1];
+              const cd = Math.hypot(dx, dy);
+              if (cd < 0.42) {
+                const rn = cd / 0.32;
+                const ang = Math.atan2(dy, dx) + 4.4 * Math.pow(Math.max(0, 1.35 - rn), 1.65);
+                const arms = Math.pow(0.5 + 0.5 * Math.sin(ang * 2 + rn * 5.0), 1.85);
+                const env = smoothstep(1.30, 0.24, rn) * smoothstep(0.03, 0.12, rn);
+                clouds = clamp(clouds + env * arms * 0.68 * (1 - clouds * 0.45), 0, 0.92);
+              }
+            }
+
+            // Ultra-subtle coastal city pinpricks
+            const coastal = smoothstep(0.085, 0.002, rawElev) * landMask * (1 - iceMask);
+            const cMask = smoothstep(0.50, 0.72, fbm(ptx * 7.6 + 6.4, pty * 7.6 - 3.2, ptz * 7.6 + 1.9, 2)) * coastal;
+            const ch = hash3(Math.floor(ptx * 84), Math.floor(pty * 84), Math.floor(ptz * 84));
+            const city = cMask > 0.05 && ch > 0.84 ? cMask * ((ch - 0.84) / 0.16) : 0;
+
+            surfR[idx] = clamp(col[0], 0, 1);
+            surfG[idx] = clamp(col[1], 0, 1);
+            surfB[idx] = clamp(col[2], 0, 1);
+            alphaArr[idx] = alpha;
+            hMap[idx] = clamp(0.14 + landElev * 0.46 + mtnMask * 0.40, 0.10, 1.0) * landMask * (1 - iceMask * 0.65);
+            cloudArr[idx] = clouds;
+            landArr[idx] = landMask;
+            iceArr[idx] = iceMask;
+            cityArr[idx] = city;
+            grainArr[idx] = (gRand() + gRand() - 1.0) * 0.015;
+          }
+        }
+
+        let lastUx = NaN, lastUy = NaN;
+        function render(ux, uy) {
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4) return;
+          lastUx = ux; lastUy = uy;
+          const lz = 0.44;
+          const lLen = Math.hypot(ux, uy, lz) || 1;
+          const lx = ux / lLen, ly = uy / lLen, lnZ = lz / lLen;
+          const hx = lx, hy = ly, hz = lnZ + 1;
+          const hLen = Math.hypot(hx, hy, hz) || 1;
+          const Hx = hx / hLen, Hy = hy / hLen, Hz = hz / hLen;
+
+          for (let py = 0; py < size; py++) {
+            const ny = (py + 0.5 - half) * invR;
+            const yU = py > 0 ? py - 1 : 0;
+            const yD = py < size - 1 ? py + 1 : size - 1;
+            for (let px = 0; px < size; px++) {
+              const idx = py * size + px;
+              const o = idx * 4;
+              const alpha = alphaArr[idx];
+              if (alpha <= 0) {
+                outData[o + 3] = 0;
+                continue;
+              }
+              const nx = (px + 0.5 - half) * invR;
+              const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
+              const landMask = landArr[idx];
+              const iceMask = iceArr[idx];
+              const oceanMask = clamp((1 - landMask) * (1 - iceMask), 0, 1);
+
+              const xL = px > 0 ? px - 1 : 0;
+              const xR = px < size - 1 ? px + 1 : size - 1;
+              const edgeAtten = smoothstep(0.05, 0.35, nz) * landMask;
+              const dHdx = clamp((hMap[py * size + xR] - hMap[py * size + xL]) * 2.1, -0.32, 0.32) * edgeAtten;
+              const dHdy = clamp((hMap[yD * size + px] - hMap[yU * size + px]) * 2.1, -0.32, 0.32) * edgeAtten;
+              let pnx = nx - dHdx, pny = ny - dHdy, pnz = nz;
+              const pnLen = Math.hypot(pnx, pny, pnz) || 1;
+              pnx /= pnLen; pny /= pnLen; pnz /= pnLen;
+
+              const ndlGeom = nx * lx + ny * ly + nz * lnZ;
+              const ndl = pnx * lx + pny * ly + pnz * lnZ;
+              const diff = smoothstep(-0.18, 0.90, lerp(ndlGeom, ndl, 0.65));
+              const term = smoothstep(-0.36, 0.30, ndlGeom);
+
+              // Cloud shadow sample shifted toward light
+              const sOff = 4.0 * (0.45 + 0.55 * nz);
+              const sx = clamp(Math.round(px + ux * sOff), 0, size - 1);
+              const sy = clamp(Math.round(py + uy * sOff), 0, size - 1);
+              const cShadow = 1 - smoothstep(0.18, 0.82, cloudArr[sy * size + sx]) * 0.32 * term;
+              const shade = (0.08 + 0.94 * term) * cShadow;
+
+              let cr = ((0.014 + surfR[idx] * 0.09) * (1 - diff) + surfR[idx] * 1.02 * diff) * shade;
+              let cg = ((0.028 + surfG[idx] * 0.09) * (1 - diff) + surfG[idx] * 1.01 * diff) * shade;
+              let cb = ((0.058 + surfB[idx] * 0.09) * (1 - diff) + surfB[idx] * 0.98 * diff) * shade;
+
+              // Ocean specular sheen
+              const ndh = Math.max(0, nx * Hx + ny * Hy + nz * Hz);
+              const spec = (Math.pow(ndh, 16) * 0.28 + Math.pow(ndh, 54) * 0.32) * oceanMask * smoothstep(-0.08, 0.42, ndlGeom) * cShadow;
+              cr += 0.78 * spec; cg += 0.91 * spec; cb += spec;
+
+              // Night-side city lights
+              const clouds = cloudArr[idx];
+              const cityVis = cityArr[idx] * smoothstep(0.08, -0.22, ndlGeom) * (1 - clouds * 0.72) * 0.92;
+              cr += cityVis; cg += 0.80 * cityVis; cb += 0.42 * cityVis;
+
+              // Cloud layer
+              const cDiff = smoothstep(-0.22, 0.72, ndlGeom) * (0.14 + 0.86 * term);
+              const ca = clamp(clouds * 0.82, 0, 0.82);
+              cr = lerp(cr, lerp(0.032, 0.98, cDiff), ca);
+              cg = lerp(cg, lerp(0.056, 0.99, cDiff), ca);
+              cb = lerp(cb, lerp(0.102, 1.00, cDiff), ca);
+
+              // Sky-blue Fresnel rim
+              const fres = Math.pow(clamp(1 - nz, 0, 1), 2.8);
+              const limb = Math.pow(clamp(1 - nz, 0, 1), 5.6);
+              const sunRim = smoothstep(-0.28, 0.62, ndlGeom);
+              const g = grainArr[idx];
+              cr = clamp(cr + (0.36 * fres * 0.56 + 0.72 * limb * 0.64) * sunRim + 0.06 * fres * (1 - sunRim) * 0.16 + g, 0, 1);
+              cg = clamp(cg + (0.74 * fres * 0.56 + 0.91 * limb * 0.64) * sunRim + 0.18 * fres * (1 - sunRim) * 0.16 + g, 0, 1);
+              cb = clamp(cb + (1.00 * fres * 0.56 + 1.00 * limb * 0.64) * sunRim + 0.36 * fres * (1 - sunRim) * 0.16 + g, 0, 1);
+
+              outData[o] = Math.round(cr * 255);
+              outData[o + 1] = Math.round(cg * 255);
+              outData[o + 2] = Math.round(cb * 255);
+              outData[o + 3] = Math.round(alpha * 255);
+            }
+          }
+          octx.putImageData(outImg, 0, 0);
+        }
+
+        render(-0.68, -0.73);
+        return { canvas: outCanvas, render, subtleHalo: true };
+      }
+
+      function createPlanetOfTravelRenderer(size) {
+        try {
+          const webgl = createPlanetOfTravelWebGL(size);
+          if (webgl) {
+            webgl.subtleHalo = true;
+            return webgl;
+          }
+        } catch (err) {
+          console.warn('WebGL unavailable for Planet of Travel, using Canvas fallback:', err);
+        }
+        return createPlanetOfTravelFallback(512);
+      }
+
+      // ------------------------------------------------------------------
+      // Dedicated WebGL 1.0 2-Pass Shader Renderer — Planet of Youth
+      // Solid, fully opaque iridescent sphere with deep periwinkle/indigo-blue
+      // core transitioning outward into luminous cyan, mint, pastel rose, peach,
+      // butter-yellow & lavender thin-film Fresnel rim arcs, subtle bottom inner
+      // caustic curve, strict depth-sorted halo ring (rear half fully occluded),
+      // upper-left starburst shine with gentle breathing shimmer, dynamic sun
+      // lighting & vintage film grain.
+      // ------------------------------------------------------------------
+      const PLANET_YOUTH_FBO_SIZE = 640;
+      const PLANET_YOUTH_OUT_W = 1120;
+      const PLANET_YOUTH_OUT_H = 842;
+      const PLANET_YOUTH_DRAW_SCALE_X = 2.18;
+      const PLANET_YOUTH_DRAW_SCALE_Y = 1.64;
+
+      function createPlanetOfYouthWebGL(size) {
+        const outW = PLANET_YOUTH_OUT_W;
+        const outH = PLANET_YOUTH_OUT_H;
+        const glCanvas = document.createElement('canvas');
+        glCanvas.width = outW;
+        glCanvas.height = outH;
+        const opts = {
+          alpha: true,
+          premultipliedAlpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true
+        };
+        const gl = glCanvas.getContext('webgl', opts) || glCanvas.getContext('experimental-webgl', opts);
+        if (!gl) return null;
+
+        function compileShader(type, src) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            console.error('Planet of Youth shader error:', gl.getShaderInfoLog(sh));
+            gl.deleteShader(sh);
+            return null;
+          }
+          return sh;
+        }
+
+        function createProgram(vsSrc, fsSrc) {
+          const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+          const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+          if (!vs || !fs) return null;
+          const prog = gl.createProgram();
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            console.error('Planet of Youth program link error:', gl.getProgramInfoLog(prog));
+            gl.deleteProgram(prog);
+            return null;
+          }
+          return prog;
+        }
+
+        const vsSource = [
+          'attribute vec2 aPos;',
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vUv = aPos * 0.5 + 0.5;',
+          '  gl_Position = vec4(aPos, 0.0, 1.0);',
+          '}'
+        ].join('\n');
+
+        // Pass 1: Pre-render 640x640 translucent iridescent glass bubble sphere
+        // Coordinates use Canvas Y-down (ny < 0 is UP, ny > 0 is DOWN)
+        const fsSphere = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          '',
+          'float hash21(vec2 p) {',
+          '  p = fract(p * vec2(123.34, 456.21));',
+          '  p += dot(p, p + 45.32);',
+          '  return fract(p.x * p.y);',
+          '}',
+          '',
+          'vec3 thinFilm(float phase) {',
+          '  // Smooth vintage pastel thin-film interference spectrum',
+          '  vec3 a = vec3(0.76, 0.72, 0.86);',
+          '  vec3 b = vec3(0.24, 0.26, 0.16);',
+          '  vec3 c = vec3(1.0, 1.0, 1.0);',
+          '  vec3 d = vec3(0.02, 0.28, 0.58);',
+          '  return clamp(a + b * cos(6.28318 * (c * phase + d)), 0.0, 1.0);',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = vUv.x * 2.0 - 1.0;',
+          '  float ny = 1.0 - vUv.y * 2.0;',
+          '  float r2 = nx * nx + ny * ny;',
+          '  float rad = sqrt(r2);',
+          '  float edgeMask = 1.0 - smoothstep(0.990, 1.000, rad);',
+          '  if (edgeMask <= 0.0005) {',
+          '    gl_FragColor = vec4(0.0);',
+          '    return;',
+          '  }',
+          '',
+          '  float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));',
+          '  float oneMinusNz = clamp(1.0 - nz, 0.0, 1.0);',
+          '  float fresnel = pow(max(1e-4, oneMinusNz), 1.95);',
+          '  float rimBroad = pow(max(1e-4, oneMinusNz), 1.35);',
+          '  float rimSharp = pow(max(1e-4, oneMinusNz), 5.6);',
+          '  float rimHair = pow(max(1e-4, oneMinusNz), 14.0);',
+          '  float ang = atan(ny, nx);',
+          '',
+          '  // ---- Interior translucent sweep (periwinkle/cornflower -> aqua-cyan -> mint) ----',
+          '  vec3 cPeriwinkle = vec3(0.28, 0.49, 0.98);',
+          '  vec3 cCornflower = vec3(0.36, 0.62, 1.00);',
+          '  vec3 cAqua       = vec3(0.42, 0.85, 0.94);',
+          '  vec3 cMint       = vec3(0.58, 0.93, 0.78);',
+          '  vec3 cIndigoDeep = vec3(0.22, 0.24, 0.58);',
+          '  vec3 cRose       = vec3(1.00, 0.58, 0.79);',
+          '  vec3 cCoral      = vec3(1.00, 0.72, 0.58);',
+          '  vec3 cButter     = vec3(1.00, 0.93, 0.64);',
+          '  vec3 cLavender   = vec3(0.68, 0.50, 1.00);',
+          '  vec3 cViolet     = vec3(0.44, 0.36, 0.92);',
+          '  vec3 cSky        = vec3(0.56, 0.84, 1.00);',
+          '',
+          '  // Broad silky interior sweep matching the dreamy reference bubble',
+          '  float diagBand = smoothstep(-0.85, 0.75, nx * 0.70 + ny * 0.30);',
+          '  vec3 interior = mix(cPeriwinkle, cCornflower, smoothstep(-0.65, 0.35, -ny * 0.55 - nx * 0.25));',
+          '  float ay = ny - 0.18;',
+          '  float aquaMask = exp(-(ay * ay) * 3.1) * smoothstep(-0.55, 0.22, nx) * smoothstep(0.95, 0.25, nx);',
+          '  interior = mix(interior, cAqua, aquaMask * 0.68);',
+          '  float my = ny - 0.34; float mx = nx - 0.08;',
+          '  float mintMask = exp(-(my * my) * 5.2) * exp(-(mx * mx) * 2.4);',
+          '  interior = mix(interior, cMint, mintMask * 0.72);',
+          '',
+          '  // Rich solid deep periwinkle / indigo-blue core deepening smoothly toward center',
+          '  float coreDepth = smoothstep(0.92, 0.12, rad);',
+          '  interior = mix(interior, mix(cIndigoDeep, cPeriwinkle, 0.42), coreDepth * 0.48);',
+          '  float bellyDepth = smoothstep(0.22, 0.82, ny) * smoothstep(0.88, 0.18, abs(nx));',
+          '  interior = mix(interior, cIndigoDeep, bellyDepth * 0.50);',
+          '',
+          '  // ---- Subtle luminous caustic sheen across upper-left -> bottom-center ----',
+          '  float sa = rad - 0.56;',
+          '  float softArc = exp(-(sa * sa) * 8.0) * (0.55 + 0.45 * smoothstep(0.4, -0.7, ny));',
+          '  interior += mix(cSky, cMint, diagBand) * softArc * 0.14;',
+          '',
+          '  // ---- Thin-film pastel-rainbow rim dispersion ----',
+          '  float filmPhase = 0.16 + 0.52 * (ang / 6.28318 + 0.5) + 0.32 * oneMinusNz;',
+          '  vec3 filmCol = thinFilm(filmPhase);',
+          '',
+          '  // Hand-tuned directional wrapping arcs matching reference palette (safe shortest angular distance)',
+          '  float dTL = abs(atan(sin(ang + 2.08), cos(ang + 2.08)));',
+          '  float dT  = abs(atan(sin(ang + 1.52), cos(ang + 1.52)));',
+          '  float dTR = abs(atan(sin(ang + 0.74), cos(ang + 0.74)));',
+          '  float dR  = abs(atan(sin(ang - 0.14), cos(ang - 0.14)));',
+          '  float dBR = abs(atan(sin(ang - 0.95), cos(ang - 0.95)));',
+          '  float dB  = abs(atan(sin(ang - 1.57), cos(ang - 1.57)));',
+          '  float dL  = abs(atan(sin(ang + 3.05), cos(ang + 3.05)));',
+          '',
+          '  float wTopLeft  = exp(-dTL * dTL * 2.8);',
+          '  float wTop      = exp(-dT  * dT  * 3.2);',
+          '  float wTopRight = exp(-dTR * dTR * 2.1);',
+          '  float wRight    = exp(-dR  * dR  * 2.2);',
+          '  float wBotRight = exp(-dBR * dBR * 2.4);',
+          '  float wBot      = exp(-dB  * dB  * 3.4);',
+          '  float wLeft     = exp(-dL  * dL  * 2.0);',
+          '',
+          '  vec3 rimArc = filmCol * 0.30;',
+          '  rimArc += cButter   * wTopLeft  * 0.56;',
+          '  rimArc += cCoral    * wTop      * 0.48;',
+          '  rimArc += cRose     * wTopRight * 0.88;',
+          '  rimArc += mix(cRose, cLavender, 0.55) * wRight * 0.82;',
+          '  rimArc += mix(cLavender, cViolet, 0.55) * wBotRight * 0.78;',
+          '  rimArc += mix(cRose, cLavender, 0.45) * wBot * 0.62;',
+          '  rimArc += mix(cCornflower, cSky, 0.58) * wLeft * 0.78;',
+          '  rimArc = clamp(rimArc * 0.78, 0.0, 1.0);',
+          '',
+          '  // Secondary inner pastel rose-peach-mint dispersion band along right & upper arcs',
+          '  float id = rad - 0.82;',
+          '  float innerDisp = exp(-(id * id) * 26.0);',
+          '  vec3 dispCol = mix(cMint, cButter, smoothstep(0.2, -0.5, ny));',
+          '  dispCol = mix(dispCol, cRose, smoothstep(-0.1, 0.65, nx) * smoothstep(0.45, -0.45, ny));',
+          '  dispCol = mix(dispCol, cLavender, smoothstep(0.1, 0.78, nx) * smoothstep(-0.2, 0.55, ny));',
+          '',
+          '  vec3 col = mix(interior, rimArc, clamp(rimBroad * 0.84 + fresnel * 0.42, 0.0, 0.96));',
+          '  col = mix(col, dispCol, innerDisp * (0.28 + 0.24 * wTopRight + 0.18 * wRight + 0.18 * wTop));',
+          '',
+          '  // Warm-white glossy rim glint along upper-left curve near starburst',
+          '  float ulx = nx + 0.46; float uly = ny + 0.48;',
+          '  float ulGlint = exp(-(ulx * ulx) * 9.0 - (uly * uly) * 9.0);',
+          '  col = mix(col, vec3(0.98, 0.96, 0.90), ulGlint * 0.55);',
+          '',
+          '  // Delicate translucent curved caustic/grid reflection strictly along very bottom inner curve',
+          '  if (ny > 0.64) {',
+          '    float botFade = smoothstep(0.68, 0.95, ny) * smoothstep(1.0, 0.92, rad);',
+          '    float invZ = 1.0 / max(0.26, 1.08 - ny);',
+          '    float gx = abs(fract(nx * (2.6 + invZ * 0.72) + 0.5) - 0.5);',
+          '    float gy = abs(fract((1.0 - ny) * 14.0 + (1.0 - nz) * 1.4) - 0.5);',
+          '    float lineX = 1.0 - smoothstep(0.03, 0.095, gx);',
+          '    float lineY = 1.0 - smoothstep(0.04, 0.12, gy);',
+          '    float grid = max(lineX, lineY * 0.85) * botFade;',
+          '    vec3 causticCol = mix(vec3(0.76, 0.86, 1.0), vec3(1.0, 0.76, 0.92), smoothstep(-0.2, 0.5, nx));',
+          '    col += causticCol * grid * 0.16;',
+          '  }',
+          '',
+          '  // 100% solid, fully opaque sphere body (zero transparency inside sphere boundary)',
+          '  float alpha = 1.0;',
+          '',
+          '  // Crisp glassy outer Fresnel rim line around main sphere silhouette',
+          '  vec3 edgeHighlight = mix(vec3(0.92, 0.96, 1.0), mix(cRose, cButter, wTopLeft), 0.45);',
+          '  col = mix(col, edgeHighlight, clamp(rimSharp * 0.36 + rimHair * 0.56, 0.0, 0.88));',
+          '',
+          '  // Output straight RGBA in Pass 1 FBO for clean sampling in Pass 2',
+          '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha * edgeMask, 0.0, 1.0));',
+          '}'
+        ].join('\n');
+
+        // Pass 2: Expanded canvas composite (1120x842)
+        // Layer 1: Ambient glow + rear halo ring (fully occluded behind sphere)
+        // Layer 2: Solid opaque iridescent sphere (dynamic sun shading + grain)
+        // Layer 3: Front halo ring sweeping cleanly across sphere
+        // Layer 4: Crisp upper-left starburst shine with gentle breathing shimmer
+        const fsComposite = [
+          'precision highp float;',
+          'varying vec2 vUv;',
+          'uniform sampler2D uAlbedo;',
+          'uniform vec2 uLightDir;',
+          'uniform float uMorph;',
+          'uniform float uTime;',
+          '',
+          'float hash21(vec2 p) {',
+          '  p = fract(p * vec2(127.1, 311.7));',
+          '  p += dot(p, p + 34.56);',
+          '  return fract(p.x * p.y);',
+          '}',
+          '',
+          'void main() {',
+          '  float nx = (vUv.x * 2.0 - 1.0) * 2.18;',
+          '  float ny = (1.0 - vUv.y * 2.0) * 1.64;',
+          '  vec2 p = vec2(nx, ny);',
+          '  float dist = length(p);',
+          '',
+          '  float morph = clamp(uMorph, 0.0, 1.0);',
+          '  float unfurl = smoothstep(0.06, 0.92, morph);',
+          '  float ringVis = smoothstep(0.05, 0.72, morph);',
+          '  float flareBloom = smoothstep(0.20, 0.98, morph);',
+          '',
+          '  // Subtle dynamic 3D directional sun vector (Canvas Y-down matches ny)',
+          '  vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 0.54));',
+          '',
+          '  // Fine vintage film grain (applied to sphere + soft ambient halo only)',
+          '  float grain = (hash21(floor(gl_FragCoord.xy) + vec2(3.7, 9.1)) - 0.5) * 0.072;',
+          '',
+          '  // ---- 1. Understated soft blue-lavender-rose ambient glow hugging sphere ----',
+          '  float outDist = max(0.0, dist - 0.96);',
+          '  float ambHalo = exp(-outDist * 2.95) * smoothstep(1.38, 0.0, outDist) * 0.24 * morph;',
+          '  vec2 dirN = (dist > 1e-4) ? (p / dist) : vec2(0.0, -1.0);',
+          '  float ambAngleMix = smoothstep(-0.75, 0.75, dirN.x);',
+          '  vec3 ambCol = mix(vec3(0.46, 0.64, 1.00), vec3(0.86, 0.56, 0.92), ambAngleMix);',
+          '  ambCol = mix(ambCol, vec3(0.72, 0.58, 1.00), smoothstep(0.0, 0.75, dirN.y) * 0.5);',
+          '  ambCol = clamp(ambCol + grain * 0.45, 0.0, 1.0);',
+          '  float outA = ambHalo;',
+          '  vec3 outRgb = ambCol * ambHalo;',
+          '',
+          '  // ---- 2. Razor-thin tilted halo ring geometry (13.2 deg tilt) ----',
+          '  float tilt = -0.23;',
+          '  float cT = cos(tilt);',
+          '  float sT = sin(tilt);',
+          '  float rx = nx * cT + ny * sT;',
+          '  float ry = -nx * sT + ny * cT;',
+          '  float ringA_rad = mix(1.06, 1.92, unfurl);',
+          '  float ringB_rad = ringA_rad * 0.30;',
+          '  float eLen = length(vec2(rx / ringA_rad, ry / ringB_rad));',
+          '  float eGrad = length(vec2(rx / (ringA_rad * ringA_rad), ry / (ringB_rad * ringB_rad)));',
+          '  float distToRing = abs(eLen - 1.0) / max(0.001, eGrad);',
+          '',
+          '  // Sleek white filament tinted subtly with pale cyan and lavender-violet shimmer',
+          '  float ringCore = smoothstep(0.0115, 0.0026, distToRing);',
+          '  float ringGlow = exp(-distToRing * 42.0) * 0.42;',
+          '  float ringShimmer = 0.5 + 0.5 * sin(atan(ry / ringB_rad, rx / ringA_rad) * 2.0 + 0.6);',
+          '  vec3 ringTint = mix(vec3(0.72, 0.94, 1.00), vec3(0.86, 0.72, 1.00), ringShimmer);',
+          '  vec3 ringBaseCol = mix(ringTint, vec3(1.00, 0.99, 1.00), smoothstep(0.009, 0.002, distToRing));',
+          '  float ringSunSheen = 0.86 + 0.14 * smoothstep(-0.8, 0.9, dot(dirN, normalize(uLightDir + vec2(1e-5))));',
+          '  float rawRingAlpha = clamp((ringCore * 0.92 + ringGlow) * ringSunSheen * ringVis, 0.0, 0.98);',
+          '',
+          '  // Layer 1 (Back): Rear half (ry < 0) strictly masked outside opaque sphere boundary',
+          '  if (ry < 0.0 && rawRingAlpha > 0.001) {',
+          '    float backA = rawRingAlpha * 0.92 * smoothstep(0.985, 1.002, dist);',
+          '    outRgb = ringBaseCol * backA + outRgb * (1.0 - backA);',
+          '    outA = backA + outA * (1.0 - backA);',
+          '  }',
+          '',
+          '  // ---- 3. Layer 2 (Middle): Solid, 100% opaque sphere completely hides rear ring ----',
+          '  if (dist <= 1.006) {',
+          '    vec2 sphereUv = vec2(nx * 0.5 + 0.5, 0.5 - ny * 0.5);',
+          '    vec4 sData = texture2D(uAlbedo, sphereUv);',
+          '    float sA = sData.a;',
+          '    if (sA > 0.001) {',
+          '      vec3 sCol = sData.rgb;',
+          '      float nz = sqrt(max(0.0, 1.0 - min(dist * dist, 1.0)));',
+          '      vec3 N = vec3(nx, ny, nz);',
+          '      float ndl = dot(N, L);',
+          '      float oneMinusNz = clamp(1.0 - nz, 0.0, 1.0);',
+          '      float rimKeep = pow(max(1e-4, oneMinusNz), 2.2);',
+          '      float keepBright = clamp(rimKeep * 0.85, 0.0, 1.0);',
+          '',
+          '      // Dynamic sun lighting: brighten sunlit curve, deepen opposite side to deep indigo-violet',
+          '      float sunLift = smoothstep(-0.15, 0.90, ndl);',
+          '      float shadowW = smoothstep(0.18, -0.78, ndl) * (1.0 - keepBright) * 0.44;',
+          '      sCol *= (0.94 + 0.16 * sunLift);',
+          '      sCol = mix(sCol, vec3(0.22, 0.17, 0.50), shadowW);',
+          '',
+          '      // Subtle vintage retro airbrush film grain over the sphere surface',
+          '      sCol = clamp(sCol + grain * (0.62 + 0.38 * (1.0 - rimKeep)), 0.0, 1.0);',
+          '',
+          '      // Solid opaque alpha-over compositing (completely blocks rear ring)',
+          '      outRgb = sCol * sA + outRgb * (1.0 - sA);',
+          '      outA = sA + outA * (1.0 - sA);',
+          '    }',
+          '  }',
+          '',
+          '  // ---- 4. Front half of razor-thin halo ring (ry >= 0) crisply in front of sphere ----',
+          '  if (ry >= 0.0 && rawRingAlpha > 0.001) {',
+          '    float frontA = rawRingAlpha;',
+          '    // Slightly crisper filament blend across the glass silhouette',
+          '    outRgb = ringBaseCol * frontA + outRgb * (1.0 - frontA);',
+          '    outA = frontA + outA * (1.0 - frontA);',
+          '  }',
+          '',
+          '  // ---- 5. Signature upper-left starburst shine / flare with slow breathing shimmer ----',
+          '  if (flareBloom > 0.001) {',
+          '    vec2 f = p - vec2(-0.42, -0.24);',
+          '    float fd = length(f);',
+          '    float breath = 0.93 + 0.07 * sin(uTime * 1.40);',
+          '    float diagBreath = 0.90 + 0.10 * sin(uTime * 2.10 + 1.15);',
+          '    float rayLen = mix(0.35, 1.0, flareBloom) * breath;',
+          '    float diagLen = mix(0.35, 1.0, flareBloom) * diagBreath;',
+          '',
+          '    // Tight warm-white core & delicate prismatic rainbow bloom',
+          '    float core = exp(-fd * fd * 92.0) * 1.18;',
+          '    float coreSoft = exp(-fd * 11.5) * 0.48;',
+          '    float br = fd - 0.14;',
+          '    float bloomRing = exp(-(br * br) * 62.0) * 0.24;',
+          '    float fAng = atan(f.y, f.x);',
+          '    vec3 prism = vec3(0.76, 0.72, 0.86) + vec3(0.24, 0.26, 0.16) * cos(6.28318 * (fAng / 6.28318 + vec3(0.00, 0.30, 0.62)));',
+          '    prism = clamp(prism, 0.0, 1.0);',
+          '',
+          '    // Ultra-fine elongated vertical & horizontal cross-rays',
+          '    float vWidth = mix(0.011, 0.0055, smoothstep(0.0, 0.45, abs(f.y)));',
+          '    float hWidth = mix(0.011, 0.0055, smoothstep(0.0, 0.45, abs(f.x)));',
+          '    float vx = f.x / vWidth; float hy = f.y / hWidth;',
+          '    float rayV = exp(-(vx * vx)) * exp(-abs(f.y) * (2.15 / rayLen)) * 1.25;',
+          '    float rayH = exp(-(hy * hy)) * exp(-abs(f.x) * (2.35 / rayLen)) * 1.12;',
+          '',
+          '    // Shorter delicate diagonal spikes (45 deg / 135 deg)',
+          '    float d1 = (f.x + f.y) * 0.70710678;',
+          '    float d2 = (f.x - f.y) * 0.70710678;',
+          '    float dWidth = 0.0072;',
+          '    float dd1 = d1 / dWidth; float dd2 = d2 / dWidth;',
+          '    float rayD1 = exp(-(dd1 * dd1)) * exp(-abs(d2) * (4.3 / diagLen)) * 0.88;',
+          '    float rayD2 = exp(-(dd2 * dd2)) * exp(-abs(d1) * (4.3 / diagLen)) * 0.88;',
+          '',
+          '    float flareInt = (core + coreSoft + rayV + rayH + rayD1 + rayD2) * flareBloom;',
+          '    vec3 flareCol = vec3(1.00, 0.98, 0.92) * flareInt + prism * (bloomRing * flareBloom + coreSoft * 0.34 * flareBloom);',
+          '    float flareA = clamp((core * 0.85 + coreSoft * 0.68 + rayV * 0.86 + rayH * 0.82 + (rayD1 + rayD2) * 0.68 + bloomRing * 0.38) * flareBloom, 0.0, 1.0);',
+          '',
+          '    // Soft additive luminance blended smoothly into premultiplied output',
+          '    outRgb = clamp(outRgb + flareCol * 0.92, 0.0, 1.0);',
+          '    outA = clamp(max(outA + flareA * (1.0 - outA), max(outRgb.r, max(outRgb.g, outRgb.b))), 0.0, 1.0);',
+          '  }',
+          '',
+          '  // Ensure standards-compliant premultiplied output for iOS Safari & Chrome',
+          '  outA = clamp(outA, 0.0, 1.0);',
+          '  outRgb = clamp(outRgb, 0.0, outA);',
+          '  gl_FragColor = vec4(outRgb, outA);',
+          '}'
+        ].join('\n');
+
+        const sphereProg = createProgram(vsSource, fsSphere);
+        const compProg = createProgram(vsSource, fsComposite);
+        if (!sphereProg || !compProg) return null;
+
+        const quadBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+
+        const sphereTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, sphereTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sphereTex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          console.error('Planet of Youth FBO incomplete');
+          return null;
+        }
+
+        // Pass 1: Bake static iridescent translucent bubble sphere ONCE
+        gl.viewport(0, 0, size, size);
+        gl.disable(gl.BLEND);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(sphereProg);
+        const aPos1 = gl.getAttribLocation(sphereProg, 'aPos');
+        gl.enableVertexAttribArray(aPos1);
+        gl.vertexAttribPointer(aPos1, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // Pass 2 setup
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(compProg);
+        const aPos2 = gl.getAttribLocation(compProg, 'aPos');
+        gl.enableVertexAttribArray(aPos2);
+        gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
+
+        const uAlbedo = gl.getUniformLocation(compProg, 'uAlbedo');
+        const uLightDir = gl.getUniformLocation(compProg, 'uLightDir');
+        const uMorph = gl.getUniformLocation(compProg, 'uMorph');
+        const uTime = gl.getUniformLocation(compProg, 'uTime');
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, sphereTex);
+        gl.uniform1i(uAlbedo, 0);
+
+        let lastUx = NaN;
+        let lastUy = NaN;
+        let lastMorph = NaN;
+        let lastDrawTime = -1;
+
+        function render(ux, uy, morph) {
+          const morphVal = morph === undefined ? 1 : morph;
+          const t = performance.now() * 0.001;
+          const unchanged =
+            Math.abs(ux - lastUx) < 1e-4 &&
+            Math.abs(uy - lastUy) < 1e-4 &&
+            Math.abs(morphVal - lastMorph) < 1e-4;
+          if (unchanged && t - lastDrawTime < 0.025) {
+            return;
+          }
+          lastUx = ux;
+          lastUy = uy;
+          lastMorph = morphVal;
+          lastDrawTime = t;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, outW, outH);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.useProgram(compProg);
+          gl.uniform2f(uLightDir, ux, uy);
+          gl.uniform1f(uMorph, morphVal);
+          gl.uniform1f(uTime, t);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        }
+
+        // Pre-warm with Planet #10's initial sun-facing orbital direction (angle = 3.12)
+        render(-Math.cos(3.12), -Math.sin(3.12), 1);
+
+        return {
+          canvas: glCanvas,
+          render,
+          drawScale: PLANET_YOUTH_DRAW_SCALE_X,
+          drawScaleX: PLANET_YOUTH_DRAW_SCALE_X,
+          drawScaleY: PLANET_YOUTH_DRAW_SCALE_Y,
+          isIrregular: false,
+          hasRings: true,
+          subtleHalo: true,
+          isTransparent: false
+        };
+      }
+
+      // Canvas 2D ImageData fallback (512x512 baked sphere + 1120x842 expanded composite)
+      function createPlanetOfYouthFallback() {
+        const sphereSize = 512;
+        const sphereCanvas = document.createElement('canvas');
+        sphereCanvas.width = sphereSize;
+        sphereCanvas.height = sphereSize;
+        const sctx = sphereCanvas.getContext('2d');
+        const img = sctx.createImageData(sphereSize, sphereSize);
+        const data = img.data;
+        const half = sphereSize * 0.5;
+
+        function sstep(e0, e1, x) {
+          const t = clamp((x - e0) / (e1 - e0), 0, 1);
+          return t * t * (3 - 2 * t);
+        }
+
+        function mix3(a, b, t) {
+          return [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t
+          ];
+        }
+
+        function thinFilm(phase) {
+          return [
+            clamp(0.76 + 0.24 * Math.cos(6.28318 * (phase + 0.02)), 0, 1),
+            clamp(0.72 + 0.26 * Math.cos(6.28318 * (phase + 0.28)), 0, 1),
+            clamp(0.86 + 0.16 * Math.cos(6.28318 * (phase + 0.58)), 0, 1)
+          ];
+        }
+
+        const cPeriwinkle = [0.28, 0.49, 0.98];
+        const cCornflower = [0.36, 0.62, 1.00];
+        const cAqua       = [0.42, 0.85, 0.94];
+        const cMint       = [0.58, 0.93, 0.78];
+        const cIndigoDeep = [0.22, 0.24, 0.58];
+        const cRose       = [1.00, 0.58, 0.79];
+        const cCoral      = [1.00, 0.72, 0.58];
+        const cButter     = [1.00, 0.93, 0.64];
+        const cLavender   = [0.68, 0.50, 1.00];
+        const cViolet     = [0.44, 0.36, 0.92];
+        const cSky        = [0.56, 0.84, 1.00];
+
+        const rand = mulberry32(20261210);
+
+        for (let py = 0; py < sphereSize; py++) {
+          const ny = (py + 0.5) / half - 1.0;
+          for (let px = 0; px < sphereSize; px++) {
+            const nx = (px + 0.5) / half - 1.0;
+            const r2 = nx * nx + ny * ny;
+            const rad = Math.sqrt(r2);
+            const edgeMask = 1.0 - sstep(0.990, 1.000, rad);
+            if (edgeMask <= 0.0005) continue;
+
+            const nz = Math.sqrt(Math.max(0, 1 - Math.min(r2, 1)));
+            const omz = clamp(1 - nz, 0, 1);
+            const fresnel = Math.pow(Math.max(1e-4, omz), 1.95);
+            const rimBroad = Math.pow(Math.max(1e-4, omz), 1.35);
+            const rimSharp = Math.pow(Math.max(1e-4, omz), 5.6);
+            const ang = Math.atan2(ny, nx);
+
+            const coreDepth = sstep(0.92, 0.12, rad);
+            let col = mix3(cPeriwinkle, cCornflower, sstep(-0.65, 0.35, -ny * 0.55 - nx * 0.25));
+            const aquaMask = Math.exp(-Math.pow(ny - 0.18, 2) * 3.1) * sstep(-0.55, 0.22, nx) * sstep(0.95, 0.25, nx);
+            col = mix3(col, cAqua, aquaMask * 0.68);
+            const mintMask = Math.exp(-Math.pow(ny - 0.34, 2) * 5.2) * Math.exp(-Math.pow(nx - 0.08, 2) * 2.4);
+            col = mix3(col, cMint, mintMask * 0.72);
+            col = mix3(col, mix3(cIndigoDeep, cPeriwinkle, 0.42), coreDepth * 0.48);
+            const bellyDepth = sstep(0.22, 0.82, ny) * sstep(0.88, 0.18, Math.abs(nx));
+            col = mix3(col, cIndigoDeep, bellyDepth * 0.50);
+
+            const film = thinFilm(0.16 + 0.52 * (ang / 6.28318 + 0.5) + 0.32 * omz);
+            const wTL = Math.exp(-Math.pow(Math.atan2(Math.sin(ang + 2.08), Math.cos(ang + 2.08)), 2) * 2.8);
+            const wT  = Math.exp(-Math.pow(Math.atan2(Math.sin(ang + 1.52), Math.cos(ang + 1.52)), 2) * 3.2);
+            const wTR = Math.exp(-Math.pow(Math.atan2(Math.sin(ang + 0.74), Math.cos(ang + 0.74)), 2) * 2.1);
+            const wR  = Math.exp(-Math.pow(Math.atan2(Math.sin(ang - 0.14), Math.cos(ang - 0.14)), 2) * 2.2);
+            const wBR = Math.exp(-Math.pow(Math.atan2(Math.sin(ang - 0.95), Math.cos(ang - 0.95)), 2) * 2.4);
+            const wB  = Math.exp(-Math.pow(Math.atan2(Math.sin(ang - 1.57), Math.cos(ang - 1.57)), 2) * 3.4);
+            const wL  = Math.exp(-Math.pow(Math.atan2(Math.sin(ang + 3.05), Math.cos(ang + 3.05)), 2) * 2.0);
+
+            const rimArc = [
+              clamp((film[0] * 0.30 + cButter[0] * wTL * 0.56 + cCoral[0] * wT * 0.48 + cRose[0] * wTR * 0.88 + 0.84 * wR * 0.82 + 0.56 * wBR * 0.78 + 0.84 * wB * 0.62 + 0.46 * wL * 0.78) * 0.78, 0, 1),
+              clamp((film[1] * 0.30 + cButter[1] * wTL * 0.56 + cCoral[1] * wT * 0.48 + cRose[1] * wTR * 0.88 + 0.54 * wR * 0.82 + 0.43 * wBR * 0.78 + 0.54 * wB * 0.62 + 0.73 * wL * 0.78) * 0.78, 0, 1),
+              clamp((film[2] * 0.30 + cButter[2] * wTL * 0.56 + cCoral[2] * wT * 0.48 + cRose[2] * wTR * 0.88 + 0.89 * wR * 0.82 + 0.96 * wBR * 0.78 + 0.89 * wB * 0.62 + 1.00 * wL * 0.78) * 0.78, 0, 1)
+            ];
+            col = mix3(col, rimArc, clamp(rimBroad * 0.84 + fresnel * 0.42, 0, 0.96));
+
+            const g = (rand() - 0.5) * 0.055;
+            const idx = (py * sphereSize + px) * 4;
+            data[idx] = Math.round(clamp(col[0] + g, 0, 1) * 255);
+            data[idx + 1] = Math.round(clamp(col[1] + g, 0, 1) * 255);
+            data[idx + 2] = Math.round(clamp(col[2] + g, 0, 1) * 255);
+            data[idx + 3] = Math.round(clamp(edgeMask, 0, 1) * 255);
+          }
+        }
+        sctx.putImageData(img, 0, 0);
+
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = PLANET_YOUTH_OUT_W;
+        outCanvas.height = PLANET_YOUTH_OUT_H;
+        const octx = outCanvas.getContext('2d');
+        const ocx = PLANET_YOUTH_OUT_W * 0.5;
+        const ocy = PLANET_YOUTH_OUT_H * 0.5;
+        const sphereR = PLANET_YOUTH_OUT_W / (2 * PLANET_YOUTH_DRAW_SCALE_X);
+
+        let lastUx = NaN, lastUy = NaN, lastMorph = NaN, lastTime = -1;
+
+        function drawRingHalf(startA, endA, alpha, unfurl) {
+          const rx = sphereR * lerp(1.06, 1.92, unfurl);
+          const ry = rx * 0.30;
+          octx.save();
+          octx.translate(ocx, ocy);
+          octx.rotate(-0.23);
+          const ringGrad = octx.createLinearGradient(-rx, 0, rx, 0);
+          ringGrad.addColorStop(0.0, `rgba(184, 240, 255, ${(alpha * 0.92).toFixed(3)})`);
+          ringGrad.addColorStop(0.5, `rgba(255, 252, 255, ${alpha.toFixed(3)})`);
+          ringGrad.addColorStop(1.0, `rgba(220, 188, 255, ${(alpha * 0.92).toFixed(3)})`);
+          octx.strokeStyle = ringGrad;
+          octx.lineWidth = Math.max(1.8, sphereR * 0.011);
+          octx.shadowColor = 'rgba(188, 212, 255, 0.72)';
+          octx.shadowBlur = sphereR * 0.04;
+          octx.beginPath();
+          octx.ellipse(0, 0, rx, ry, 0, startA, endA);
+          octx.stroke();
+          octx.restore();
+        }
+
+        function drawStarburst(fx, fy, bloom, t) {
+          const breath = 0.92 + 0.08 * Math.sin(t * 1.4);
+          const diagBreath = 0.90 + 0.10 * Math.sin(t * 2.1 + 1.15);
+          const lenV = sphereR * 1.05 * lerp(0.35, 1, bloom) * breath;
+          const lenH = sphereR * 0.98 * lerp(0.35, 1, bloom) * breath;
+          const lenD = sphereR * 0.48 * lerp(0.35, 1, bloom) * diagBreath;
+
+          octx.save();
+          octx.translate(fx, fy);
+          octx.globalCompositeOperation = 'lighter';
+          octx.globalAlpha = bloom;
+
+          const halo = octx.createRadialGradient(0, 0, 0, 0, 0, sphereR * 0.34);
+          halo.addColorStop(0.0, 'rgba(255, 252, 238, 0.95)');
+          halo.addColorStop(0.28, 'rgba(255, 224, 236, 0.50)');
+          halo.addColorStop(0.58, 'rgba(176, 220, 255, 0.20)');
+          halo.addColorStop(1.0, 'rgba(176, 220, 255, 0)');
+          octx.fillStyle = halo;
+          octx.beginPath();
+          octx.arc(0, 0, sphereR * 0.34, 0, Math.PI * 2);
+          octx.fill();
+
+          function spike(angle, length, width) {
+            octx.save();
+            octx.rotate(angle);
+            const g = octx.createLinearGradient(-length, 0, length, 0);
+            g.addColorStop(0.0, 'rgba(255, 252, 240, 0)');
+            g.addColorStop(0.46, 'rgba(255, 250, 236, 0.78)');
+            g.addColorStop(0.50, 'rgba(255, 255, 255, 1)');
+            g.addColorStop(0.54, 'rgba(255, 250, 236, 0.78)');
+            g.addColorStop(1.0, 'rgba(255, 252, 240, 0)');
+            octx.fillStyle = g;
+            octx.beginPath();
+            octx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+            octx.fill();
+            octx.restore();
+          }
+
+          spike(0, lenH, sphereR * 0.011);
+          spike(Math.PI * 0.5, lenV, sphereR * 0.011);
+          spike(Math.PI * 0.25, lenD, sphereR * 0.007);
+          spike(-Math.PI * 0.25, lenD, sphereR * 0.007);
+          octx.restore();
+        }
+
+        function render(ux, uy, morph) {
+          const m = morph === undefined ? 1 : morph;
+          const t = performance.now() * 0.001;
+          if (Math.abs(ux - lastUx) < 1e-4 && Math.abs(uy - lastUy) < 1e-4 && Math.abs(m - lastMorph) < 1e-4 && t - lastTime < 0.03) {
+            return;
+          }
+          lastUx = ux; lastUy = uy; lastMorph = m; lastTime = t;
+
+          const unfurl = clamp((m - 0.06) / 0.86, 0, 1);
+          const ringVis = clamp((m - 0.05) / 0.67, 0, 1);
+          const bloom = clamp((m - 0.20) / 0.78, 0, 1);
+
+          octx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+
+          // Layer 1 (Back): Rear ring arc
+          if (ringVis > 0.002) drawRingHalf(Math.PI, Math.PI * 2, ringVis * 0.90, unfurl);
+
+          // Layer 2 (Middle): Solid opaque iridescent sphere + subtle directional sun tint
+          octx.drawImage(sphereCanvas, ocx - sphereR, ocy - sphereR, sphereR * 2, sphereR * 2);
+          octx.save();
+          octx.beginPath();
+          octx.arc(ocx, ocy, sphereR, 0, Math.PI * 2);
+          octx.clip();
+          const sx = ocx - ux * sphereR * 0.55;
+          const sy = ocy - uy * sphereR * 0.55;
+          const sg = octx.createRadialGradient(sx, sy, sphereR * 0.1, sx, sy, sphereR * 1.15);
+          sg.addColorStop(0.0, 'rgba(42, 30, 108, 0.26)');
+          sg.addColorStop(1.0, 'rgba(42, 30, 108, 0)');
+          octx.fillStyle = sg;
+          octx.fillRect(ocx - sphereR, ocy - sphereR, sphereR * 2, sphereR * 2);
+          octx.restore();
+
+          // Front ring arc
+          if (ringVis > 0.002) drawRingHalf(0, Math.PI, ringVis * 0.96, unfurl);
+
+          // Starburst shine on upper-left curve
+          if (bloom > 0.002) drawStarburst(ocx - sphereR * 0.42, ocy - sphereR * 0.24, bloom, t);
+        }
+
+        render(-Math.cos(3.12), -Math.sin(3.12), 1);
+
+        return {
+          canvas: outCanvas,
+          render,
+          drawScale: PLANET_YOUTH_DRAW_SCALE_X,
+          drawScaleX: PLANET_YOUTH_DRAW_SCALE_X,
+          drawScaleY: PLANET_YOUTH_DRAW_SCALE_Y,
+          isIrregular: false,
+          hasRings: true,
+          subtleHalo: true,
+          isTransparent: false
+        };
+      }
+
+      function createPlanetOfYouthRenderer(size) {
+        try {
+          const webgl = createPlanetOfYouthWebGL(size || PLANET_YOUTH_FBO_SIZE);
+          if (webgl) return webgl;
+        } catch (err) {
+          console.warn('WebGL unavailable for Planet of Youth, using Canvas fallback:', err);
+        }
+        return createPlanetOfYouthFallback();
+      }
+
       for (let i = 0; i < planets.length; i++) {
         if (planets[i].textureType === 'planet-of-love') {
           planets[i].customRenderer = createPlanetOfLoveRenderer(PLANET_TEX_SIZE);
@@ -3997,6 +6848,14 @@
           planets[i].customRenderer = createPlanetOfUlanRenderer();
         } else if (planets[i].textureType === 'planet-of-beauty') {
           planets[i].customRenderer = createPlanetOfBeautyRenderer(PLANET_TEX_SIZE);
+        } else if (planets[i].textureType === 'family-planet') {
+          planets[i].customRenderer = createFamilyPlanetRenderer(PLANET_TEX_SIZE);
+        } else if (planets[i].textureType === 'planet-of-randomness') {
+          planets[i].customRenderer = createPlanetOfRandomnessRenderer(PLANET_TEX_SIZE);
+        } else if (planets[i].textureType === 'planet-of-travel') {
+          planets[i].customRenderer = createPlanetOfTravelRenderer(PLANET_TEX_SIZE);
+        } else if (planets[i].textureType === 'planet-of-youth') {
+          planets[i].customRenderer = createPlanetOfYouthRenderer(PLANET_YOUTH_FBO_SIZE);
         }
       }
 
@@ -4655,7 +7514,7 @@
             ctx.restore();
           }
 
-          // Crossfade in the custom procedural planet (Planets #1-#6)
+          // Crossfade in the custom procedural planet (Planets #1-#10)
           if (m > 0.002) {
             p.customRenderer.render(ux, uy, m);
             const drawRX = r * (p.customRenderer.drawScaleX || p.customRenderer.drawScale || 1);
@@ -4669,7 +7528,7 @@
             ctx.restore();
           }
         } else {
-          // Interpolate monochrome <-> unlocked palette by colorMix (Planets 3-10 untouched)
+          // Interpolate monochrome <-> unlocked palette by colorMix (Planet 10 untouched)
           const hiR = Math.round(lerp(mHi, pal.hi[0], m));
           const hiG = Math.round(lerp(mHi, pal.hi[1], m));
           const hiB = Math.round(lerp(mHi, pal.hi[2], m));
